@@ -1,0 +1,17 @@
+[project]
+name = "cruxeval"
+version = "0.1.0"
+description = "CRUXEval output and input prediction with the official prompts and execution-based scoring."
+tags = ["code", "understanding", "single-turn", "execution", "v1"]
+requires-python = ">=3.11"
+dependencies = [
+    "datasets>=3.0.0",
+    "verifiers>=0.4.1.dev48",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cruxeval"]

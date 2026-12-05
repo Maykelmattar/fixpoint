@@ -1,0 +1,119 @@
+# code-bench
+
+Benchmarks for comparing our code models against TRACED, the CodeXGLUE baselines and state-of-the-art LLMs, plus the training side of our approach.
+
+- `benchmarks/` runs every benchmark **the way its authors do**: their code, prompts, hyperparameters and scorers, pinned. Only small wrappers are ours, so the numbers stay comparable with published ones.
+- `approach/` is where our approach lives, built on Prime Intellect's [verifiers](https://github.com/PrimeIntellect-ai/verifiers) (tasksets for training and evaluation with prime-rl). It is not used to produce benchmark numbers.
+
+```
+benchmarks/traced/     TRACED + CodeXGLUE encoder tasks (TRACED's own scripts, CodeXGLUE evaluators)
+benchmarks/llm/        vLLM server + official CRUXEval, EvalPlus and LiveCodeBench harnesses
+benchmarks/swebench/   SWE-bench Verified: mini-swe-agent scaffold + official harness
+approach/              verifiers project (uv): our tasksets, e.g. environments/understanding/cruxeval
+third_party/           pinned upstream code (git submodules)
+scripts/               environment setup and data download
+data/, runs/           downloaded data and results (git-ignored)
+```
+
+## Setup
+
+```bash
+git submodule update --init
+scripts/setup_envs.sh          # conda envs `traced` and `codebench`, uv projects
+scripts/fetch_data.sh          # TRACED release -> data/traced
+```
+
+Three environments, because the upstream code pins incompatible stacks:
+
+| Environment | What runs in it | Key pins |
+|---|---|---|
+| conda `traced` (Python 3.8) | TRACED's fine-tuning scripts | torch 1.12.1+cu113, transformers 4.24.0, apex 22.03 |
+| conda `codebench` (Python 3.11) | vLLM server, CRUXEval, EvalPlus, LiveCodeBench | vllm 0.32.0, torch 2.13.0 |
+| uv `approach/`, uv `benchmarks/swebench/` | verifiers tasksets; mini-swe-agent + swebench | verifiers 0.4.1.dev117; mini-swe-agent 2.4.6, swebench 5.0.2 |
+
+`setup_envs.sh` also applies two fixes the old stack needs on a recent system: it clears the executable-stack flag on torch 1.12's `libtorch_cpu.so` (glibc ≥ 2.41 refuses to load it otherwise), and pins setuptools 69 so apex builds.
+
+## Benchmarks
+
+### TRACED / CodeXGLUE (encoders)
+
+```bash
+benchmarks/traced/run.sh <poj104|devign|reveal|d2a> <traced|unixcoder|codebert|graphcodebert|<HF id or path>>
+SMOKE=1 benchmarks/traced/run.sh d2a traced     # a few hundred rows, to check the pipeline
+```
+
+Runs TRACED's `run_finetune_clone.py` / `run_finetune_vul_detect.py` unmodified with the hyperparameters from its README (POJ-104: lr 2e-5, 2 epochs, block 512, fp16 via apex; vulnerability: lr 8e-6, 5 epochs, eval every 100 steps, best checkpoint by accuracy, F1 for ReVeal). Then `score.py` scores the outputs with CodeXGLUE's official evaluators (vendored in `benchmarks/traced/codexglue/`). Results land in `runs/traced/<task>/<model>-seed<seed>/score.json`.
+
+Paper numbers (TRACED, Tables 4–5) and our reproductions (seed 42, one run each, RTX 2000 Ada):
+
+| Task | Metric | UniXcoder paper | UniXcoder ours | TRACED paper | TRACED ours |
+|---|---|---|---|---|---|
+| POJ-104 clone retrieval | MAP@R | 89.5 | — | 91.2 | — |
+| CodeXGLUE Devign | Acc | 65.3 | 65.8 | 65.9 | 64.6 |
+| ReVeal | F1 | 47.4 | 44.1 | 50.4 | 45.1 |
+| D2A | Acc | 61.2 | 60.4 | 62.1 | 60.7 |
+
+ReVeal trains on a smaller train split than the paper (see the validation split below), which may explain part of its gap. D2A's test split has 618 functions, so one accuracy point is about 6 functions and seed-to-seed variation is of that order. POJ-104 at batch size 8 needs more than 8 GB of GPU memory, so run it on the cluster.
+
+Deviations and gaps:
+- **ReVeal validation split.** TRACED released only train and test. `prepare_data.py` carves a stratified 2,268-row validation set (the paper's size) from train with seed 42, so we train on 13,599 rows instead of 15,867.
+- **Execution estimation.** The CodeNet execution-estimation data (path and value prediction) and its fine-tuning script are not in TRACED's release. That task has to be regenerated with TRACED's tracer (`third_party/TRACED_ICSE_24/tracer`, marked work-in-progress by the authors).
+- **Encoder families.** TRACED's scripts load RoBERTa-family encoders only (TRACED, UniXcoder, CodeBERT, GraphCodeBERT). Its CodeT5 and PLBART rows came from other code.
+
+### Verified locally
+
+With Qwen2.5-Coder-1.5B-Instruct on an 8 GB laptop GPU:
+
+| Check | Result | Reference |
+|---|---|---|
+| Official CRUXEval-O (800 problems, n=10, T=0.2, raw prompts) | pass@1 33.7, pass@5 38.9 | — |
+| EvalPlus HumanEval / HumanEval+ (greedy) | 73.2 / 66.5 | leaderboard: 70.7 / 66.5 |
+| LiveCodeBench code generation, 182 problems from 2025-01-01 on (n=1, T=0.2, Qwen2.5-Coder-7B-Instruct's prompt style) | pass@1 10.4 | — |
+| SWE-bench harness, gold patch on `psf__requests-1142` | resolved | — |
+| mini-swe-agent + vLLM tool calls (Qwen3-1.7B, hermes parser), 6 steps | real `bash` tool calls in the instance container | — |
+| `approach/` CRUXEval-O taskset through verifiers (20 problems) | pass@1 0.30 | — |
+
+vLLM runs with `VLLM_USE_FLASHINFER_SAMPLER=0` by default in these wrappers. FlashInfer's sampler compiles CUDA kernels on first use and needs `nvcc`, which this machine (and possibly some cluster nodes) lacks.
+
+### LLM benchmarks (official harnesses)
+
+```bash
+benchmarks/llm/cruxeval.sh <model>                       # CRUXEval-O and -I: raw prompts, n=10, T=0.2, pass@1/@5
+COT=1 benchmarks/llm/cruxeval.sh <model>                 # chain-of-thought prompts
+benchmarks/llm/evalplus.sh <model>                       # HumanEval+ and MBPP+, greedy
+benchmarks/llm/livecodebench.sh <registered model> codegeneration       # or codeexecution, testoutputprediction
+LOCAL=/path/to/ckpt NAME=ours benchmarks/llm/livecodebench.sh Qwen/Qwen2.5-Coder-7B-Instruct codegeneration
+```
+
+- CRUXEval runs upstream `inference/main.py` (offline vLLM, no chat template, as in its run scripts) and `evaluation/evaluate_generations.py`.
+- EvalPlus runs `evalplus.evaluate` with the vLLM backend.
+- LiveCodeBench runs `lcb_runner.runner.main`. A fine-tuned model reuses its base model's registry entry, and so its prompt style, through `--local_model_path`. Upstream's `codeexecution` and `testoutputprediction` prompts have no branch for `CodeQwenInstruct`, the style of every registered Qwen instruct model, so with Qwen models they crash (`AttributeError: MagiCoder`; the pinned commit is upstream HEAD). `codegeneration` works. Code generation loads its data through a Hugging Face dataset script, hence `datasets==3.6.0` in `requirements.txt`.
+
+### SWE-bench Verified
+
+```bash
+NAME=ours benchmarks/llm/serve.sh /path/to/ckpt --enable-auto-tool-choice --tool-call-parser hermes
+benchmarks/swebench/run_agent.sh ours                                  # -> runs/swebench/ours/preds.json
+benchmarks/swebench/evaluate.sh runs/swebench/ours/preds.json ours     # official harness, Docker
+benchmarks/swebench/evaluate.sh gold harness-check -i psf__requests-1142   # check the harness itself
+```
+
+To compare a model before and after our approach, and against state-of-the-art LLMs, every model must use the same agent scaffold. We use mini-swe-agent 2.4.6 with its stock `swebench.yaml`, the scaffold behind the SWE-bench *bash-only* leaderboard, so leaderboard entries for that scaffold are comparable reference points. Hosted models can be rerun through the same scaffold with `HOSTED=1`.
+
+`swebench.yaml` drives the model through tool calls, so serve local models with vLLM's tool parser. `CONFIG=swebench_backticks.yaml` is the text-format alternative for models without tool-call support.
+
+## Approach (verifiers)
+
+```bash
+cd approach
+uv run vf-validate cruxeval --runtime.type subprocess -n 5                   # gold answers score 1.0
+LOCAL_API_KEY=EMPTY uv run vf-eval @ configs/cruxeval-local.toml -n 20 --no-push   # against benchmarks/llm/serve.sh
+```
+
+Tasksets follow prime-envs' layout (`environments/<group>/<name>`, one package each, listed in `approach/pyproject.toml`). `cruxeval` ports CRUXEval's prompts and scorer as a probe during training. Prime's HumanEval and LiveCodeBench tasksets are installed from prime-envs too. Their tasks declare network policies, so run them with `--env.agent.runtime.type docker`.
+
+verifiers streams model calls and needs a server that ends streams with `[DONE]`. vLLM does; `transformers serve` does not.
+
+## Running on the cluster
+
+Same commands. Create the environments with `scripts/setup_envs.sh`, fetch the data with `scripts/fetch_data.sh`, then run `benchmarks/...` jobs. For SWE-bench, `evaluate.sh` needs Docker; where only Singularity is available, mini-swe-agent supports `--environment-class singularity`, and the harness can run on Modal (`--modal true`).

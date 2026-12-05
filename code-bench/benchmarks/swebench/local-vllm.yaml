@@ -1,0 +1,9 @@
+# Merged over mini-swe-agent's swebench.yaml: send model calls to an OpenAI-compatible
+# vLLM server instead of a hosted provider. Override api_base for a cluster endpoint:
+#   -c model.model_kwargs.api_base=http://<host>:8000/v1
+model:
+  cost_tracking: ignore_errors
+  model_kwargs:
+    custom_llm_provider: openai
+    api_base: http://localhost:8000/v1
+    api_key: EMPTY

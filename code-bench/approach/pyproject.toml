@@ -1,0 +1,23 @@
+[project]
+name = "code-bench"
+version = "0.1.0"
+description = "Code-understanding benchmarks as verifiers tasksets, plus TRACED's encoder fine-tuning tasks."
+readme = "README.md"
+requires-python = "~=3.12.0"
+dependencies = [
+    "verifiers==0.4.1.dev117",
+    "cruxeval",
+    "humaneval",
+    "livecodebench",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+cruxeval = { path = "environments/understanding/cruxeval", editable = true }
+humaneval = { git = "https://github.com/PrimeIntellect-ai/prime-envs", subdirectory = "environments/code/humaneval", rev = "b08ad33" }
+livecodebench = { git = "https://github.com/PrimeIntellect-ai/prime-envs", subdirectory = "environments/code/livecodebench", rev = "b08ad33" }
+
+[tool.ruff]
+line-length = 120

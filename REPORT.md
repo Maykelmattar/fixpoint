@@ -4,7 +4,7 @@ Status as of Saturday 2026-10-31, 11:30. Unattended sessions refresh this file o
 
 ## What works, with numbers
 
-### code-bench (`~/Workspace/code-bench`): benchmarks run their authors' way
+### code-bench (`code-bench/`): benchmarks run their authors' way
 
 | Check | Result | Reference |
 |---|---|---|

@@ -7,7 +7,7 @@ C project ──► Frama-C (Eva, RTE, WP, From, Inout) ──► facts.jsonl �
              fixpoint extract                                         fixpoint tasks   static-facts         training/
 ```
 
-Trained checkpoints are exported to Hugging Face format and benchmarked with [code-bench](../code-bench), which runs TRACED/CodeXGLUE, CRUXEval, EvalPlus, LiveCodeBench and SWE-bench the way their authors do.
+Trained checkpoints are exported to Hugging Face format and benchmarked with [code-bench](code-bench/), which runs TRACED/CodeXGLUE, CRUXEval, EvalPlus, LiveCodeBench and SWE-bench the way their authors do.
 
 ## Layout
 
@@ -79,7 +79,7 @@ uv run vf-validate static-facts --runtime.type subprocess -n 250                
 uv run pytest                                                # unit + end-to-end tests
 ```
 
-To evaluate a model on the tasks, point `vf-eval` at a vLLM server (for example `~/Workspace/code-bench/benchmarks/llm/serve.sh Qwen/Qwen3-1.7B`):
+To evaluate a model on the tasks, point `vf-eval` at a vLLM server (for example `code-bench/benchmarks/llm/serve.sh Qwen/Qwen3-1.7B`):
 
 ```bash
 LOCAL_API_KEY=EMPTY uv run vf-eval static-facts -m Qwen/Qwen3-1.7B --env.agent.harness.id null \

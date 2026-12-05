@@ -1,0 +1,22 @@
+# CRUXEval-O through verifiers against a local vLLM server (benchmarks/llm/serve.sh).
+# A training-time probe for our approach; official CRUXEval numbers come from
+# benchmarks/llm/cruxeval.sh. Switch to input prediction with --env.taskset.mode input.
+model = "Qwen/Qwen2.5-Coder-1.5B-Instruct"
+
+[client]
+base_url = "http://localhost:8000/v1"
+api_key_var = "LOCAL_API_KEY"
+
+[sampling]
+temperature = 0.2
+max_tokens = 1024
+
+[env.taskset]
+id = "cruxeval"
+mode = "output"
+
+[env.agent.harness]
+id = "null"
+
+[env.agent.runtime]
+type = "subprocess"

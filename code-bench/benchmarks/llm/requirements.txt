@@ -1,0 +1,14 @@
+# The `codebench` conda env (Python 3.11): vLLM serving and the official LLM harnesses.
+vllm==0.32.0
+torch==2.13.0
+transformers==5.19.0
+# LiveCodeBench loads code_generation_lite through a dataset script, which datasets 4 dropped.
+datasets==3.6.0
+accelerate==1.15.0
+evalplus==0.3.1
+pebble==5.2.3
+gdown==6.5.1
+pandas==3.1.0
+scikit-learn==1.9.1
+# LiveCodeBench imports HUMAN_PROMPT, which anthropic 1.0 removed; vllm needs >= 0.71.
+anthropic==0.125.0

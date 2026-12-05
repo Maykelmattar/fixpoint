@@ -1,3 +1,12 @@
 [submodule "third_party/prime-rl"]
 	path = third_party/prime-rl
 	url = https://github.com/PrimeIntellect-ai/prime-rl.git
+[submodule "code-bench/third_party/LiveCodeBench"]
+	path = code-bench/third_party/LiveCodeBench
+	url = https://github.com/LiveCodeBench/LiveCodeBench.git
+[submodule "code-bench/third_party/TRACED_ICSE_24"]
+	path = code-bench/third_party/TRACED_ICSE_24
+	url = https://github.com/ARiSE-Lab/TRACED_ICSE_24.git
+[submodule "code-bench/third_party/cruxeval"]
+	path = code-bench/third_party/cruxeval
+	url = https://github.com/facebookresearch/cruxeval.git
