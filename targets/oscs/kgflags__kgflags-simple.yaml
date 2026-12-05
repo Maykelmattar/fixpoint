@@ -1,0 +1,10 @@
+name: kgflags/kgflags-simple
+sources:
+- ${OSCS}/kgflags/.frama-c/fc_stubs.c
+- ${OSCS}/kgflags/examples/simple.c
+machdep: x86_64
+cpp_args: []
+main: eva_main
+eva_args:
+- -eva-precision
+- '1'

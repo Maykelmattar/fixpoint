@@ -1,0 +1,3 @@
+(library
+ (name fixpoint_facts)
+ (libraries frama-c.kernel frama-c-eva.core frama-c-from.core frama-c-inout.core yojson))

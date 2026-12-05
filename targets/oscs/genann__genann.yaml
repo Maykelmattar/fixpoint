@@ -1,0 +1,12 @@
+name: genann/genann
+sources:
+- ${OSCS}/genann/genann.c
+- ${OSCS}/genann/test.c
+machdep: gcc_x86_64
+cpp_args:
+- -ffile-prefix-map=$(mkfile_path)=.
+eva_args:
+- -eva-precision
+- '1'
+- -eva-slevel
+- '9'

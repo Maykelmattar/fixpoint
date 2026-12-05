@@ -1,0 +1,12 @@
+name: qlz/qlz-decompress
+sources:
+- ${OSCS}/qlz/decompress_file.c
+- ${OSCS}/qlz/quicklz.c
+- ${OSCS}/qlz/.frama-c/fc_stubs.c
+machdep: x86_32
+cpp_args: []
+main: eva_main
+eva_args:
+- -eva-precision
+- '1'
+- -eva-no-alloc-returns-null

@@ -1,0 +1,25 @@
+name: hiredis/hiredis-format
+sources:
+- ${OSCS}/hiredis/alloc.c
+- ${OSCS}/hiredis/async.c
+- ${OSCS}/hiredis/dict.c
+- ${OSCS}/hiredis/hiredis.c
+- ${OSCS}/hiredis/net.c
+- ${OSCS}/hiredis/read.c
+- ${OSCS}/hiredis/sds.c
+- ${OSCS}/hiredis/sockcompat.c
+- ${OSCS}/hiredis/test.c
+- $(FRAMAC_SHARE)/libc/string.c
+- $(FRAMAC_SHARE)/libc/netdb.c
+- ${OSCS}/hiredis/.frama-c/fc_stubs.c
+machdep: x86_32
+cpp_args:
+- -include__fc_builtin.h
+- -D_POSIX_C_SOURCE=200809L
+- -DEVA_TEST_FORMAT
+main: eva_main
+eva_args:
+- -eva-precision
+- '1'
+- -eva-ilevel
+- '16'

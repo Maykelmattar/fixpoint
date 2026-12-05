@@ -1,0 +1,44 @@
+# Fact extraction image: Frama-C (Eva, WP, RTE, From, Inout) with Alt-Ergo and Z3, MOPSA, the
+# fixpoint plugin and the fixpoint CLI. CPU only.
+#
+#   apptainer build containers/analyzers.sif containers/analyzers.def   # from the repository root
+#   apptainer run -B $PWD:/fixpoint containers/analyzers.sif extract /fixpoint/targets/2048.yaml --out /fixpoint/out
+#
+# Frama-C comes from opam at a released version (development here used 32.0+dev).
+# The build steps live in analyzers-setup.sh, which can also be tested with plain Docker.
+Bootstrap: docker
+From: ubuntu:24.04
+
+%arguments
+    FRAMAC_VERSION=32.1
+    OCAML_VERSION=4.14.2
+    MOPSA_VERSION=1.2
+
+%files
+    pyproject.toml /opt/fixpoint/pyproject.toml
+    uv.lock /opt/fixpoint/uv.lock
+    README.md /opt/fixpoint/README.md
+    src /opt/fixpoint/src
+    frama_c /opt/fixpoint/frama_c
+    environments /opt/fixpoint/environments
+    containers/analyzers-setup.sh /opt/fixpoint/containers/analyzers-setup.sh
+
+%post
+    FRAMAC_VERSION={{ FRAMAC_VERSION }} OCAML_VERSION={{ OCAML_VERSION }} MOPSA_VERSION={{ MOPSA_VERSION }} \
+        bash /opt/fixpoint/containers/analyzers-setup.sh
+
+%environment
+    export OPAMROOT=/opt/opam
+    export PATH=/opt/opam/fc/bin:$PATH
+    export FRAMAC=/opt/opam/fc/bin/frama-c
+    export MOPSA=/opt/opam/fc/bin/mopsa-c
+    export FIXPOINT_PLUGIN=/opt/fixpoint/frama_c/_build/default/fixpoint_facts.cmxs
+    export FIXPOINT=/opt/fixpoint/.venv/bin/fixpoint
+    export UV_PYTHON_INSTALL_DIR=/opt/uv-python
+
+%runscript
+    exec /opt/fixpoint/.venv/bin/fixpoint "$@"
+
+%test
+    frama-c -version
+    /opt/fixpoint/.venv/bin/fixpoint --help > /dev/null

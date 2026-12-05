@@ -1,0 +1,16 @@
+name: libspng/libspng-example
+sources:
+- ${OSCS}/libspng/.frama-c/fc_stubs.c
+- ${OSCS}/libspng/examples/example.c
+- ${OSCS}/libspng/spng.c
+- $(FRAMAC_SHARE)/libc/stdio.c
+machdep: x86_32
+cpp_args:
+- -I${OSCS}/libspng
+eva_args:
+- -eva-precision
+- '1'
+- -eva-plevel
+- '256'
+- -eva-precision
+- '5'

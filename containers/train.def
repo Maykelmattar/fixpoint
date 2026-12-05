@@ -1,0 +1,30 @@
+# Training image: prime-rl's published image for the commit pinned in third_party/prime-rl,
+# plus fixpoint and the static-facts taskset installed into its environment.
+#
+#   apptainer build train.sif containers/train.def               # from the repository root
+#   apptainer exec --nv -B $PWD:/fixpoint train.sif /app/.venv/bin/rl @ /fixpoint/training/rl.toml
+#
+# prime-rl lives in /app with its environment in /app/.venv. Keep the tag in sync with the
+# submodule: commit-<first 9 characters of its SHA>-amd64.
+Bootstrap: docker
+From: ghcr.io/primeintellect-ai/prime-rl:commit-a566e5d8e-amd64
+
+%files
+    pyproject.toml /opt/fixpoint/pyproject.toml
+    README.md /opt/fixpoint/README.md
+    src /opt/fixpoint/src
+    environments /opt/fixpoint/environments
+
+%post
+    set -eu
+    # fixpoint brings only pyyaml; static-facts goes in without dependencies so prime-rl's
+    # own verifiers stays the one the trainer was built and tested with.
+    uv pip install --python /app/.venv/bin/python /opt/fixpoint
+    uv pip install --python /app/.venv/bin/python --no-deps /opt/fixpoint/environments/static_facts
+    chmod -R a+rX /opt/fixpoint
+
+%environment
+    export PATH=/app/.venv/bin:$PATH
+
+%test
+    /app/.venv/bin/python -c "import prime_rl, static_facts, fixpoint.scoring"

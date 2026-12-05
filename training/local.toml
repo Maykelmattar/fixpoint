@@ -1,0 +1,19 @@
+# Overlay for running outside the container, from third_party/prime-rl:
+#   uv run rl @ ../../training/rl.toml @ ../../training/smoke.toml @ ../../training/local.toml
+# Same configs with this checkout's paths instead of the image's /fixpoint mount.
+output_dir = "../../runs/rl-local"
+
+[[orchestrator.train.source]]
+name = "static-facts"
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "../../tasks/train.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[[orchestrator.eval.source]]
+name = "static-facts-eval"
+select.limit = 32
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "../../tasks/eval.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"

@@ -1,0 +1,13 @@
+name: stmr/stmr
+sources:
+- ${OSCS}/stmr/stmr.c
+- ${OSCS}/stmr/test.c
+- $(FRAMAC_SHARE)/libc/stdio.c
+- $(FRAMAC_SHARE)/libc/string.c
+machdep: x86_64
+cpp_args: []
+eva_args:
+- -eva-precision
+- '1'
+- -eva-precision
+- '2'

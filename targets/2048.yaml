@@ -1,0 +1,8 @@
+# 2048 terminal game; machdep and preprocessing flags from its open-source-case-studies setup.
+name: "2048"
+sources: [../examples/2048/2048.c]
+machdep: x86_32
+cpp_args: [-CC]
+main: main
+eva_args: [-eva-precision, "1"]
+wp_timeout: 5

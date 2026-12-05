@@ -1,0 +1,13 @@
+name: semver/semver
+sources:
+- ${OSCS}/semver/semver.c
+- ${OSCS}/semver/semver_test.c
+machdep: x86_32
+cpp_args: []
+eva_args:
+- -eva-precision
+- '1'
+- -eva-alloc-builtin
+- fresh
+- -eva-slevel
+- '82'

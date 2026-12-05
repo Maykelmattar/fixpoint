@@ -1,0 +1,6 @@
+name: clamp
+sources: [clamp.c]
+machdep: x86_64
+main: main
+eva_args: [-eva-precision, "1"]
+wp_timeout: 2

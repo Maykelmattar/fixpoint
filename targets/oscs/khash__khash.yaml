@@ -1,0 +1,9 @@
+name: khash/khash
+sources:
+- ${OSCS}/khash/khash.c
+machdep: x86_32
+cpp_args: []
+eva_args:
+- -eva-precision
+- '1'
+- -eva-no-alloc-returns-null

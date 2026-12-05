@@ -1,0 +1,5 @@
+name: spin
+sources: [spin.c]
+machdep: x86_64
+main: main
+eva_args: [-eva-precision, "1"]

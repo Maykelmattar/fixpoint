@@ -1,0 +1,12 @@
+name: tweetnacl-usable/tweetnacl-usable
+sources:
+- ${OSCS}/tweetnacl-usable/main.c
+- ${OSCS}/tweetnacl-usable/tweetnacl.c
+- ${OSCS}/tweetnacl-usable/randombytes.c
+machdep: x86_32
+cpp_args: []
+eva_args:
+- -eva-precision
+- '1'
+- -eva-no-alloc-returns-null
+- -no-warn-signed-overflow

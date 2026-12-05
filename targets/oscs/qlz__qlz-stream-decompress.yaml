@@ -1,0 +1,14 @@
+name: qlz/qlz-stream-decompress
+sources:
+- ${OSCS}/qlz/stream_decompress.c
+- ${OSCS}/qlz/quicklz.c
+- ${OSCS}/qlz/.frama-c/fc_stubs.c
+machdep: x86_32
+cpp_args:
+- -DQLZ_COMPRESSION_LEVEL=3
+- -DQLZ_STREAMING_BUFFER=10000
+main: eva_main
+eva_args:
+- -eva-precision
+- '1'
+- -eva-no-alloc-returns-null

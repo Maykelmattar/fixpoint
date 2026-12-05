@@ -1,0 +1,10 @@
+name: solitaire/solitaire
+sources:
+- ${OSCS}/solitaire/solitaire.c
+machdep: x86_32
+cpp_args:
+- -CC
+main: eva_main
+eva_args:
+- -eva-precision
+- '1'

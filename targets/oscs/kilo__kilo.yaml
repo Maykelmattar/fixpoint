@@ -1,0 +1,14 @@
+name: kilo/kilo
+sources:
+- ${OSCS}/kilo/kilo.c
+- ${OSCS}/kilo/.frama-c/fc_stubs.c
+machdep: x86_32
+cpp_args:
+- -D__FRAMAC__EVA
+main: eva_main
+eva_args:
+- -eva-precision
+- '1'
+- -eva-no-alloc-returns-null
+- -eva-slevel
+- '2'

@@ -1,0 +1,16 @@
+name: mini-gmp/mini-gmp
+sources:
+- $(FRAMAC_SHARE)/libc/stdio.c
+- ${OSCS}/mini-gmp/tests/testutils.c
+- ${OSCS}/mini-gmp/tests/t-add.c
+- ${OSCS}/mini-gmp/tests/hex-random.c
+- ${OSCS}/mini-gmp/tests/mini-random.c
+machdep: gcc_x86_32
+cpp_args:
+- -std=c99
+- -I${OSCS}/mini-gmp
+- -D__gmp_asprintf=asprintf
+main: testmain
+eva_args:
+- -eva-precision
+- '1'

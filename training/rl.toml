@@ -1,0 +1,47 @@
+# RL on static-facts with prime-rl (single node: one GPU set for vLLM inference, the rest for the trainer).
+#   uv run rl @ training/rl.toml                         # from the prime-rl checkout / image
+#   uv run rl @ training/rl.toml @ training/smoke.toml   # 3-step check of the whole loop
+# Paths are as seen inside the training image, which binds the fixpoint repo at /fixpoint
+# (see containers/ and scripts/train.sbatch).
+max_steps = 300
+seq_len = 16384
+output_dir = "/fixpoint/runs/rl"
+
+[model]
+name = "Qwen/Qwen3-4B"
+
+[orchestrator]
+batch_size = 256
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.sampling]
+max_completion_tokens = 4096
+
+[[orchestrator.train.source]]
+name = "static-facts"
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "/fixpoint/tasks/train.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[orchestrator.eval]
+interval = 25
+
+[orchestrator.eval.sampling]
+max_completion_tokens = 4096
+
+[[orchestrator.eval.source]]
+name = "static-facts-eval"
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "/fixpoint/tasks/eval.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[trainer.optim]
+lr = 1e-6
+
+[ckpt] # checkpoint at the end of training
+
+[inference]

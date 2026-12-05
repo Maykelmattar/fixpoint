@@ -1,0 +1,16 @@
+name: monocypher/monocypher
+sources:
+- ${OSCS}/monocypher/src/monocypher.c
+- ${OSCS}/monocypher/src/optional/sha512.c
+- ${OSCS}/monocypher/tests/test.c
+machdep: x86_64
+cpp_args:
+- -I${OSCS}/monocypher/src
+- -I${OSCS}/monocypher/src/optional
+eva_args:
+- -eva-precision
+- '1'
+- -eva-slevel
+- '8'
+- -eva-split-return
+- auto
