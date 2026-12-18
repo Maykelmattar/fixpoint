@@ -95,3 +95,14 @@ When a PR with head `<agent>/<slug>` is merged and the task status is not `done`
 # Constraints
 - Do not modify any file outside the list above, except adding `pyyaml` to nothing (it is already a dependency). No new dependencies.
 - `uv run ruff check .` and `uv run pytest -q` must pass.
+
+# Review round 1 (reviews/setup__multi-agent/{gemini,codex,claude}.md): fix all, add the tests
+Config includes (YAML `include`, TOML `includes`) are resolved by T2's `scripts/fairness/check_group.py`; not here.
+15. `pr_checks()` must match manifests against `configs/protected_data.yaml` from the **base** (`repo`), never the PR snapshot. Test: a PR that empties `protected_data.yaml` and adds a Devign test file to a manifest still fires data drift.
+16. Protocol rule, "existing" pre-registration: for merged PRs, a path existed if `git cat-file -e <mergeCommit>^1:<path>` succeeds (request `mergeCommit` from `gh pr list`); for open PRs, if it exists on `origin/<baseRefName>`. No timestamp comparisons. Test: merged PR adding a new `docs/preregistration/E9.md` without `changeType`, whose commit predates `createdAt`, is silent.
+17. `check_preregistration.py`: consider every commit that added any file under `experiments/<E>/results/` in history, deleted files included (`git log --diff-filter=A --name-only -- experiments/<E>/results/`), and require each to be a strict descendant of the registration's adding commit. Tests: (a) result committed, deleted, registration committed, new result under another name -> exit 1; (b) two merged branches, one with a result before the registration -> exit 1.
+18. Split consistency: all result files of a group must report the same `split`; otherwise one red fairness item and the gate is not evaluated. Test: arm `valid`, baseline `test` -> fairness fires, no results item.
+19. Open PRs: fetch `+refs/pull/<number>/head:refs/remotes/origin/pr/<number>` (explicit refspec), check its SHA equals `headRefOid` (request it), inspect that commit; skip PRs whose files touch none of `experiments/`, `configs/`, `docs/preregistration/` or a manifest path. Test: fixture PR from a fork whose head branch is `main` is inspected at its own commit, not `origin/main`.
+20. A missing arm config (YAML or TOML) is one red fairness item, never a crash.
+21. Booleans are not metrics (`isinstance(v, bool)` excluded from means).
+22. `test_repository` writes to `tmp_path` via `--out`, never to the repo's `dashboard/`.
