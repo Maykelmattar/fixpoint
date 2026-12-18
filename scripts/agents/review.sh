@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: [BASE=origin/<branch>] scripts/agents/review.sh <branch> [reviewer ...]
+# Usage: [BASE=origin/<branch>] [REVIEW_EXCLUDE='path ...'] scripts/agents/review.sh <branch> [reviewer ...]
+# REVIEW_EXCLUDE drops paths from the diff (e.g. verbatim copies already checked with cmp); say so in the PR.
 # Default reviewers by the task's risk (agent-tasks/<slug>.md front matter on the branch; unknown = high):
 #   first pass: the non-Claude agent that did not write the branch (Gemini if possible);
 #   high risk:  plus Claude as final reviewer (plus Codex instead, if Claude wrote it).
@@ -26,7 +27,9 @@ fi
 echo "Task risk: $risk; reviewers: ${reviewers[*]}" >&2
 out="$root/reviews/${branch//\//__}"
 mkdir -p "$out"
-git -C "$root" diff "${BASE}...origin/${branch}" -- . ':(exclude)uv.lock' ':(exclude)reviews/' > "$out/diff.patch"
+excludes=(':(exclude)uv.lock' ':(exclude)reviews/')
+for p in ${REVIEW_EXCLUDE:-}; do excludes+=(":(exclude)$p"); done
+git -C "$root" diff "${BASE}...origin/${branch}" -- . "${excludes[@]}" > "$out/diff.patch"
 size=$(wc -c < "$out/diff.patch")
 if [ "$size" -gt 200000 ]; then echo "Diff is ${size} bytes; split the task." >&2; exit 1; fi
 prompt="$(cat "$root/.github/REVIEW_PROMPT.md")
