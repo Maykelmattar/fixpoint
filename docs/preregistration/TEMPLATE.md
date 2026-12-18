@@ -4,7 +4,8 @@
 State the experiment ID (e.g., `E2`) and concise title matching `docs/PLAN.md`.
 
 ## Date committed
-Record the `YYYY-MM-DD` date this pre-registration is committed, strictly before any result file is committed under `experiments/<E-id>/results/`.
+Record the `YYYY-MM-DD` date this pre-registration is committed, strictly before the experiment's first run (`docs/PLAN.md` fairness rule 7); CI (`scripts/fairness/check_preregistration.py`) checks git history as the mechanical backstop requiring this commit to precede any result file under `experiments/<E-id>/results/`.
+First run of any arm: after this file is committed
 
 ## Hypothesis
 State the hypothesis together with the research question (`RQ#`) and its pre-registered prediction copied from `docs/PLAN.md`.

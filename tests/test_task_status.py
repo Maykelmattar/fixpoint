@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/agents/task_status.py"
 
@@ -121,3 +122,137 @@ def test_unknown_slug_and_invalid_status_exit_1_unchanged(planted_repo: Path) ->
     assert (bad_status.stdout + bad_status.stderr).strip()
 
     assert foo.read_bytes() == original_bytes
+
+
+def parse_front_matter(path: Path) -> dict[str, object]:
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    delimiters = [idx for idx, line in enumerate(lines) if line.rstrip(" \t\r\n") == "---"]
+    assert len(delimiters) >= 2
+    parsed = yaml.safe_load("".join(lines[delimiters[0] + 1 : delimiters[1]]))
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_indented_delimiter_in_multiline_value_does_not_end_front_matter(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "multi.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = "\n# Notes\n---\nstatus: body\n"
+    path.write_text(
+        "---\n"
+        "id: multi\n"
+        "title: Multiline blocked reason\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: blocked\n"
+        "blocked_reason: |\n"
+        "  waiting on upstream\n"
+        "  ---\n"
+        "  still blocked\n"
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        f"{body}",
+        encoding="utf-8",
+    )
+
+    as_json = run_script(tmp_path, "--repo", str(tmp_path), "--json")
+    assert as_json.returncode == 0
+    payload = json.loads(as_json.stdout)
+    assert len(payload["tasks"]) == 1
+    assert payload["tasks"][0]["blocked_reason"] == "waiting on upstream\n---\nstill blocked\n"
+    assert payload["tasks"][0]["done"] is None
+
+    today = date.today().isoformat()
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "multi", "done")
+    assert result.returncode == 0
+
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith(body)
+    front_matter = parse_front_matter(path)
+    assert front_matter["status"] == "done"
+    assert front_matter["done"] == date.today()
+    assert front_matter["blocked_reason"] == "waiting on upstream\n---\nstill blocked\n"
+    assert f"done: {today}" in text.splitlines()
+    assert sum(1 for line in text.splitlines() if line.startswith("done:")) == 1
+
+
+def test_inline_comment_preserves_preceding_whitespace_and_parses_cleanly(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "commented.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: commented\n"
+        "title: Commented fields\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: todo  # current state\n"
+        'blocked_reason: ""\n'
+        "created: 2026-12-18\n"
+        "done:  # completion date\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+
+    today = date.today().isoformat()
+    mark_done = run_script(tmp_path, "--repo", str(tmp_path), "--set", "commented", "done")
+    assert mark_done.returncode == 0
+    done_lines = path.read_text(encoding="utf-8").splitlines()
+    assert "status: done  # current state" in done_lines
+    assert f"done: {today}  # completion date" in done_lines
+    parsed_done = parse_front_matter(path)
+    assert parsed_done["status"] == "done"
+    assert parsed_done["done"] == date.today()
+
+    mark_todo = run_script(tmp_path, "--repo", str(tmp_path), "--set", "commented", "todo")
+    assert mark_todo.returncode == 0
+    todo_lines = path.read_text(encoding="utf-8").splitlines()
+    assert "status: todo  # current state" in todo_lines
+    assert "done: null  # completion date" in todo_lines
+    parsed_todo = parse_front_matter(path)
+    assert parsed_todo["status"] == "todo"
+    assert parsed_todo["done"] is None
+
+
+def test_missing_done_field_inserted_for_done_and_non_done_statuses(tmp_path: Path) -> None:
+    tasks_dir = tmp_path / "agent-tasks"
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    template = (
+        "---\n"
+        "id: {slug}\n"
+        "title: Missing done\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: todo\n"
+        "created: 2026-12-18\n"
+        "---\n"
+        "\n"
+        "# Body for {slug}\n"
+    )
+    non_done_path = tasks_dir / "missing_non_done.md"
+    done_path = tasks_dir / "missing_done.md"
+    non_done_path.write_text(template.format(slug="missing_non_done"), encoding="utf-8")
+    done_path.write_text(template.format(slug="missing_done"), encoding="utf-8")
+
+    res_non_done = run_script(tmp_path, "--repo", str(tmp_path), "--set", "missing_non_done", "in_progress")
+    assert res_non_done.returncode == 0
+    non_done_lines = non_done_path.read_text(encoding="utf-8").splitlines()
+    assert "status: in_progress" in non_done_lines
+    assert "done: null" in non_done_lines
+    parsed_non_done = parse_front_matter(non_done_path)
+    assert parsed_non_done["status"] == "in_progress"
+    assert parsed_non_done["done"] is None
+
+    today = date.today().isoformat()
+    res_done = run_script(tmp_path, "--repo", str(tmp_path), "--set", "missing_done", "done")
+    assert res_done.returncode == 0
+    done_lines = done_path.read_text(encoding="utf-8").splitlines()
+    assert "status: done" in done_lines
+    assert f"done: {today}" in done_lines
+    parsed_done = parse_front_matter(done_path)
+    assert parsed_done["status"] == "done"
+    assert parsed_done["done"] == date.today()

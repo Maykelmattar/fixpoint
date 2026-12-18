@@ -32,7 +32,7 @@ def find_repo_root(repo_arg: str | None) -> Path:
 
 
 def find_front_matter_bounds(lines: list[str]) -> tuple[int, int] | None:
-    delimiters = [idx for idx, line in enumerate(lines) if line.strip() == "---"]
+    delimiters = [idx for idx, line in enumerate(lines) if line.rstrip(" \t\r\n") == "---"]
     if len(delimiters) < 2:
         return None
     return delimiters[0], delimiters[1]
@@ -147,12 +147,23 @@ def replace_front_matter_line(line: str, key: str, value: str) -> str | None:
     match_eol = re.search(r"(\r\n|\n|\r)$", line)
     eol = match_eol.group(1) if match_eol else ""
     body = line[: len(line) - len(eol)]
-    match = re.match(rf"^({re.escape(key)}:)([ \t]*)([^#]*?)([ \t]*(?:#.*)?)$", body)
-    if not match:
+    prefix = f"{key}:"
+    if not body.startswith(prefix):
         return None
-    prefix, sep, _old_value, suffix = match.groups()
-    if not sep:
-        sep = " "
+    rest = body[len(prefix) :]
+    if rest and rest[0] not in (" ", "\t"):
+        return None
+
+    empty_comment = re.match(r"^([ \t]+#.*)$", rest)
+    if empty_comment:
+        return f"{prefix} {value}{empty_comment.group(1)}{eol}"
+
+    match = re.match(r"^([ \t]*)(\S(?:.*?\S)?)?([ \t]+#.*|[ \t]*)$", rest)
+    if match is None:
+        return None
+    sep, old_value, suffix = match.groups()
+    if not old_value:
+        return f"{prefix} {value}{eol}"
     return f"{prefix}{sep}{value}{suffix}{eol}"
 
 
@@ -200,7 +211,7 @@ def set_task_status(repo: Path, slug: str, status: str) -> int:
     if not found_status:
         lines.insert(end, f"status: {status}{fm_eol}")
         end += 1
-    if not found_done and status == "done":
+    if not found_done:
         lines.insert(end, f"done: {done_value}{fm_eol}")
 
     with path.open("w", encoding="utf-8", newline="") as handle:
