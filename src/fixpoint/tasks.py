@@ -278,14 +278,14 @@ def balance(tasks: list[dict], max_share: float, seed: int) -> tuple[list[dict],
             kept.append(item)
 
     for family, classes in sorted(families.items()):
-        cap = _class_cap([len(items) for items in classes.values()], max_share)
+        cap = _class_cap([len(items) for _, items in sorted(classes.items())], max_share)
         if not cap:
             dropped.append(family)
             reason = "only one answer class" if len(classes) == 1 else f"only {len(classes)} answer classes"
             print(f"warning: dropping {family} ({reason} for --balance {max_share})", file=sys.stderr)
             continue
         rng = random.Random(f"{seed}:balance:{family}")
-        for items in classes.values():
+        for _, items in sorted(classes.items()):
             kept.extend(rng.sample(items, cap) if len(items) > cap else items)
 
     return kept, {
