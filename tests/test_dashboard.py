@@ -1,0 +1,283 @@
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/dashboard/build.py"
+SPEC = "agent-tasks/foo.md"
+PR = {"headRefName": "codex/foo", "state": "OPEN", "url": "https://example.org/pr/1"}
+TEST_PATH = "code-bench/data/traced/vul_detect/devign/test_func.csv"
+TRAIN_PATH = "data/codenet/p00001.c"
+
+
+def write(repo: Path, path: str, content: str) -> None:
+    file = repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(content)
+
+
+def git(repo: Path, *args: str, **env: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, env={**os.environ, **env})
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.org")
+    for path in ["docs/plan_index.yaml", "configs/protected_data.yaml"]:
+        write(root, path, (ROOT / path).read_text())
+    write(root, "scripts/fairness/check_group.py", "def check_group(path): return []\n")
+    write(root, "docs/preregistration/E2.md", "Plan")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "Register")
+    return root
+
+
+def build(repo: Path, *prs: dict, update: bool = False) -> dict:
+    fixture = repo.parent / "github.json"
+    fixture.write_text(json.dumps({"prs": prs, "runs": []}))
+    command = [sys.executable, SCRIPT, "--repo", repo, "--out", repo.parent, "--github-json", fixture]
+    if not update:
+        command.append("--no-write-status")
+    subprocess.run(command, cwd=repo, check=True)
+    return json.loads((repo.parent / "data.json").read_text())
+
+
+def items(data: dict, kind: str) -> list[dict]:
+    return [item for item in data["drift"] if item["type"] == kind]
+
+
+def fires(data: dict, kind: str, severity: str = "red") -> dict:
+    matches = items(data, kind)
+    assert matches and matches[0]["severity"] == severity
+    return matches[0]
+
+
+def group(repo: Path, **options: object) -> None:
+    arms = [{"name": name, "config": f"configs/{name}.yaml"} for name in ("fixpoint", "control")]
+    for arm in arms:
+        write(repo, "experiments/E2/" + arm["config"], "{}")
+    write(repo, "experiments/E2/group.yaml", yaml.safe_dump(dict(id="E2", arms=arms, seeds=[42, 43], **options)))
+
+
+def result(repo: Path, arm: str, seed: int, score: float) -> None:
+    write(repo, f"experiments/E2/results/{arm}-seed{seed}.json", json.dumps({"metrics": {"acc": score}}))
+
+
+def test_fairness(repo: Path) -> None:
+    group(repo)
+    result(repo, "fixpoint", 42, 0.6)
+    fires(build(repo), "fairness")
+    result(repo, "control", 42, 0.5)
+    assert not items(build(repo), "fairness")
+    path = "experiments/E2/configs/control.yaml"
+    write(repo, path, "selection: {split: test}")
+    fires(build(repo), "fairness")
+    write(repo, path, "selection: {split: valid}")
+    assert not items(build(repo), "fairness")
+
+
+def test_data(repo: Path) -> None:
+    group(repo)
+    config = "experiments/E2/configs/control.yaml"
+    write(repo, config, "data: {manifest: paths.txt, decontamination_log: log.txt}")
+    write(repo, "log.txt", "clean")
+    write(repo, "paths.txt", TEST_PATH)
+    reason = fires(build(repo), "data")["reason"]
+    assert TEST_PATH in reason and "**/" in reason
+    write(repo, "paths.txt", TRAIN_PATH)
+    assert not items(build(repo), "data")
+    write(repo, config, "data: {manifest: paths.txt}")
+    fires(build(repo), "data")
+
+
+def test_protocol(repo: Path) -> None:
+    pr = dict(PR, files=[{"path": "training/rl.toml"}])
+    fires(build(repo, pr), "protocol")
+    assert not items(build(repo, dict(pr, labels=[{"name": "human-approved"}])), "protocol")
+    assert not items(build(repo, dict(PR, files=[{"path": "docs/preregistration/E9.md"}])), "protocol")
+    fires(build(repo, dict(PR, files=[{"path": "docs/preregistration/E2.md"}])), "protocol")
+
+
+def test_reproduction(repo: Path) -> None:
+    def measure(seeds: dict, explanation: str | None = None) -> dict:
+        record = dict(target="traced-d2a", seeds=seeds, explanation=explanation, used_in_results=False)
+        write(repo, "docs/reproductions.yaml", yaml.safe_dump([record]))
+        return build(repo)
+
+    fires(measure({42: 60.7}), "reproduction", "amber")
+    assert not items(measure({42: 61.5}), "reproduction")
+    multiple = measure({42: 60.0, 43: 62.0, 44: 64.0})
+    assert not items(multiple, "reproduction")
+    assert next(row for row in multiple["reproductions"] if row["id"] == "traced-d2a")["std"] == 2
+    assert not items(measure({42: 60.7}, "docs/decisions/x.md"), "reproduction")
+
+
+def test_scope(repo: Path) -> None:
+    fires(build(repo, PR), "scope", "amber")
+    assert not items(build(repo, dict(PR, files=[{"path": SPEC}])), "scope")
+
+
+def task(repo: Path, status: str) -> None:
+    write(repo, SPEC, f"---\nid: foo\nagent: codex\nplan_sections: [Plan]\nstatus: {status}\ndone: null\n---\nBody\n")
+
+
+def test_schedule(repo: Path) -> None:
+    task(repo, "in_progress")
+    for days in (8, 2):
+        date = datetime.now(UTC) - timedelta(days=days)
+        with (repo / SPEC).open("a") as stream:
+            stream.write("Update\n")
+        git(repo, "add", SPEC)
+        git(repo, "commit", "-qm", "Task", GIT_COMMITTER_DATE=date.isoformat())
+        if days == 8:
+            fires(build(repo), "schedule", "amber")
+        else:
+            assert not items(build(repo), "schedule")
+
+
+def test_results(repo: Path) -> None:
+    group(repo, gate=dict(metric="acc", arm="fixpoint", baseline="control", min_delta=0, on_fail="Revisit objectives"))
+    for seed in [42, 43]:
+        result(repo, "control", seed, 0.55)
+    result(repo, "fixpoint", 42, 0.50)
+    assert not items(build(repo), "results")
+    result(repo, "fixpoint", 43, 0.50)
+    assert "Revisit objectives" in fires(build(repo), "results")["reason"]
+    for seed in [42, 43]:
+        result(repo, "fixpoint", seed, 0.60)
+    assert not items(build(repo), "results")
+
+
+def test_offline_page(repo: Path) -> None:
+    data = build(repo)
+    assert {"overview", "experiments", "reproductions", "drift", "agents", "activity", "narrative"} <= data.keys()
+    html = (repo.parent / "index.html").read_text().lower()
+    for token in ("<script src", "<link", "fetch(", "xmlhttprequest", "http://", "https://"):
+        assert token not in html
+
+
+def test_merged(repo: Path) -> None:
+    task(repo, "in_review")
+    merged = dict(PR, state="MERGED", mergedAt="2026-12-19T13:00:00Z")
+    build(repo, merged)
+    assert "status: in_review" in (repo / SPEC).read_text()
+    build(repo, merged, update=True)
+    text = (repo / SPEC).read_text()
+    assert "status: done" in text.split("---")[1] and "done: 2026-12-19" in text
+    assert text.endswith("---\nBody\n")
+
+
+def test_repository() -> None:
+    subprocess.run(
+        ["uv", "run", "python", "scripts/fairness/check_preregistration.py", "experiments/"], cwd=ROOT, check=True
+    )
+    subprocess.run(["uv", "run", "python", "scripts/dashboard/build.py", "--no-github"], cwd=ROOT, check=True)
+
+
+def test_pr_snapshot(repo: Path) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    group(repo)
+    write(repo, "pyproject.toml", "")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Group")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    path = "experiments/E2/configs/control.yaml"
+    write(repo, path, "selection: {split: Test}\ndata: {manifest: configs/paths.txt}")
+    write(repo, "configs/paths.txt", "# comment\nDEVIGN\\Test.csv # evaluation\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Change one arm")
+    git(repo, "switch", "-q", "-")
+    data = build(repo, dict(PR, files=[{"path": path}]))
+    assert fires(data, "fairness")["link"] == PR["url"]
+    assert fires(data, "data")["link"] == PR["url"]
+    assert any("**/devign/**/test*" in item["reason"] for item in items(data, "data"))
+    assert (repo / path).read_text() == "{}"
+
+
+def test_decision_and_review(repo: Path) -> None:
+    group(
+        repo,
+        gate=dict(
+            metric="acc",
+            arm="fixpoint",
+            baseline="control",
+            min_delta=0.05,
+            decision_point="M3-decision",
+            on_fail="Investigate",
+        ),
+    )
+    for seed in [42, 43]:
+        result(repo, "fixpoint", seed, 0.55)
+        result(repo, "control", seed, 0.50)
+    write(repo, "reviews/codex__foo/gemini.md", "**VERDICT:** REQUEST_CHANGES\nBlocker here\nblockers\n")
+    write(repo, "docs/status/STATUS.md", "<script>unsafe</script>")
+    data = build(repo)
+    assert data["drift"][0]["type"] == "results"
+    assert "Run E4 to E6" in data["drift"][0]["reason"]
+    assert data["agents"]["codex"]["received"] == data["agents"]["gemini"]["raised"] == 1
+    assert any("REQUEST_CHANGES" in row["title"] for row in data["activity"])
+    assert "&lt;script&gt;" in (repo.parent / "index.html").read_text()
+
+
+def test_checker_and_preregistration_drift(repo: Path) -> None:
+    group(repo)
+    write(repo, "scripts/fairness/check_group.py", "def check_group(path): return ['different budgets']\n")
+    assert "different budgets" in fires(build(repo), "fairness")["reason"]
+    result(repo, "fixpoint", 42, 0.5)
+    result(repo, "control", 42, 0.5)
+    (repo / "docs/preregistration/E2.md").unlink()
+    assert "pre-registration" in fires(build(repo), "fairness")["reason"]
+
+
+def test_protocol_cutoff_and_blocked_task(repo: Path) -> None:
+    merged = dict(PR, files=[{"path": "code-bench/approach/scorer.py"}], state="MERGED")
+    assert not items(build(repo, dict(merged, mergedAt="2026-12-17T23:59:59Z")), "protocol")
+    write(repo, SPEC, "---\nid: foo\nagent: codex\nplan_sections: []\nstatus: blocked\nblocked_reason: Quota\n---\n")
+    data = build(repo, dict(merged, mergedAt="2026-12-18T00:00:00Z"))
+    fires(data, "protocol")
+    fires(data, "scope", "amber")
+    assert "Quota" in fires(data, "schedule", "info")["reason"]
+
+
+def test_reproduction_in_results_and_stale_status(repo: Path) -> None:
+    write(repo, "docs/status/STATUS.md", "Prior state")
+    os.utime(repo / "docs/status/STATUS.md", (1, 1))
+    write(repo, "docs/reproductions.yaml", "- {target: traced-d2a, seeds: {42: 60.7}, used_in_results: true}")
+    data = build(repo)
+    fires(data, "reproduction")
+    assert data["narrative"]["stale"]
+
+
+def test_plan_index() -> None:
+    plan = yaml.safe_load((ROOT / "docs/plan_index.yaml").read_text())
+    for key, prefix, start, stop in [
+        ("milestones", "M", 0, 8),
+        ("research_questions", "RQ", 1, 11),
+        ("checks", "K", 1, 6),
+        ("experiments", "E", 0, 25),
+    ]:
+        assert [row["id"] for row in plan[key]] == [f"{prefix}{i}" for i in range(start, stop)]
+    assert {e["id"] for e in plan["experiments"] if e["tag"] == "core"} == {
+        f"E{i}" for i in [*range(10), 14, 16, 17, 22, 23, 24]
+    }
+    targets = {row["id"]: row["published"] for row in plan["reproduction_targets"]}
+    measured = yaml.safe_load((ROOT / "docs/reproductions.yaml").read_text())
+    assert len(measured) == 6
+    assert {r["target"]: (targets[r["target"]], r["seeds"][42]) for r in measured} == {
+        "traced-d2a": (62.1, 60.7),
+        "unixcoder-d2a": (61.2, 60.4),
+        "traced-devign": (65.9, 64.6),
+        "unixcoder-devign": (65.3, 65.8),
+        "traced-reveal": (50.4, 45.1),
+        "unixcoder-reveal": (47.4, 44.1),
+    }
