@@ -12,7 +12,7 @@ dependencies = [
 fixpoint = "fixpoint.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff==0.17.8"]
 # verifiers tasksets for training and evaluating on the tasks (`uv run vf-eval static-facts`)
 env = ["static-facts", "verifiers==0.4.1.dev117"]
 
@@ -37,3 +37,16 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
+# Vendored code and files copied verbatim from benchmark authors stay as upstream wrote them.
+extend-exclude = [
+    "third_party",
+    "code-bench/third_party",
+    "code-bench/benchmarks/traced/codexglue",
+    # code-bench/approach is its own uv project with its own ruff config.
+    "code-bench/approach",
+]
+
+[tool.ruff.lint]
+# Pinned to ruff's classic defaults so a ruff upgrade cannot change what CI enforces.
+select = ["E4", "E7", "E9", "F"]
+per-file-ignores = { "scripts/eval_summary.py" = ["E731"] }

@@ -1,3 +1,5 @@
+> **Task tracking moved (2026-12-18).** Work is now planned as task specs in `agent-tasks/` and tracked on the dashboard (`make dashboard`; see `docs/agents/WORKFLOW.md` and `AGENTS.md`). This HANDOFF log stays for unattended sessions; its rules below still apply.
+
 # Hand-off: weekend work plan (code-bench + Fixpoint)
 
 Resumable plan for unattended sessions. Each session: read this file, take the lock, do the

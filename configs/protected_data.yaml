@@ -1,0 +1,34 @@
+# Paths that must never appear in a training data manifest (fairness rule 5, AGENTS.md "Never").
+# Patterns are fnmatch-style globs matched case-insensitively against each manifest entry, normalized to a
+# POSIX path; `**` matches any number of directories. Used by scripts/fairness/check_group.py and the
+# dashboard's data-drift rule. Changing this file is risk: high and needs the human's approval.
+
+benchmark_test:
+  # TRACED / CodeXGLUE fine-tuning benchmarks (code-bench/data/traced/...)
+  - "**/vul_detect/**/test*"          # Devign, ReVeal, D2A: test_func.csv
+  - "**/devign/**/test*"
+  - "**/reveal/**/test*"
+  - "**/d2a/**/test*"
+  - "**/clone/test*"                  # POJ-104: clone/test.jsonl
+  - "**/poj*104/**/test*"
+  - "**/primevul/**/*test*"
+  # LLM benchmarks: every item is test data
+  - "**/cruxeval/**"
+  - "**/cruxeval*x/**"
+  - "**/livecodebench/**"
+  - "**/evalplus/**"
+  - "**/humaneval*"
+  - "**/mbpp*"
+  - "**/reval/**"
+  - "**/swe*bench/**"
+  - "**/core*bench/**"                # CoRe (added after K1)
+  - "**/sv*trusteval*/**"             # SV-TrustEval-C (added after K1)
+  # Our own held-out evaluation split
+  - "tasks/eval.jsonl"
+
+evaluation_projects:
+  # Projects held out by scripts/make_tasks.sh (EVAL_PROJECTS default); code from them never trains.
+  - "**/2048/**"
+  - "**/2048.jsonl"
+  - "**/semver/**"
+  - "**/khash/**"
