@@ -256,3 +256,138 @@ def test_missing_done_field_inserted_for_done_and_non_done_statuses(tmp_path: Pa
     parsed_done = parse_front_matter(done_path)
     assert parsed_done["status"] == "done"
     assert parsed_done["done"] == date.today()
+
+
+@pytest.mark.parametrize(
+    "status_block",
+    [
+        "status: |\n  todo\n",
+        "status: |-\n  todo\n",
+        "status: |2-\n  todo\n",
+        "status: >\n  todo\n",
+        "status: >+2  # folded block\n  todo\n",
+        "status: |-\n",
+    ],
+)
+def test_set_refuses_status_block_scalar(tmp_path: Path, status_block: str) -> None:
+    path = tmp_path / "agent-tasks" / "status_block.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: status_block\n"
+        "title: Status block scalar\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        f"{status_block}"
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "status_block", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+@pytest.mark.parametrize(
+    "done_block",
+    [
+        "done: |\n  2026-12-18\n",
+        "done: |-\n  2026-12-18\n",
+        "done: >2-\n  2026-12-18\n",
+        "done: >+  # folded block\n  null\n",
+        "done: >\n",
+    ],
+)
+def test_set_refuses_done_block_scalar(tmp_path: Path, done_block: str) -> None:
+    path = tmp_path / "agent-tasks" / "done_block.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: done_block\n"
+        "title: Done block scalar\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: todo\n"
+        "created: 2026-12-18\n"
+        f"{done_block}"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "done_block", "done")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+@pytest.mark.parametrize(
+    "status_block",
+    [
+        "status: in\n  progress\n",
+        "status:\n  todo\n",
+        "status: todo\n\n  continued\n",
+        'status: "in\n  # progress"\n',
+    ],
+)
+def test_set_refuses_status_with_continuation_line(tmp_path: Path, status_block: str) -> None:
+    path = tmp_path / "agent-tasks" / "status_cont.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: status_cont\n"
+        "title: Status continuation\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        f"{status_block}"
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "status_cont", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+def test_set_refuses_done_with_continuation_line(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "done_cont.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: done_cont\n"
+        "title: Done continuation\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: todo\n"
+        "created: 2026-12-18\n"
+        "done:\n"
+        "  2026-12-18\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "done_cont", "done")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
