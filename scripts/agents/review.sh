@@ -5,7 +5,7 @@
 #   first pass: the non-Claude agent that did not write the branch (Gemini if possible);
 #   high risk:  plus Claude as final reviewer (plus Codex instead, if Claude wrote it).
 # Inside the Claude app session, Claude's review is written by the orchestrator: the script saves the
-# prompt to reviews/<branch>/claude.prompt.md and leaves claude.md to the session.
+# prompt to reviews/<branch>/review.prompt.md and leaves claude.md to the session.
 set -euo pipefail
 branch="$1"; shift || true
 author="${branch%%/*}"
@@ -14,8 +14,24 @@ root="$(git rev-parse --show-toplevel)"
 source "$root/configs/agents.env"
 slug="${branch#*/}"
 git -C "$root" fetch origin "${BASE#origin/}" "$branch" --quiet
-risk="$(git -C "$root" show "origin/${branch}:agent-tasks/${slug}.md" 2>/dev/null | grep -m1 '^risk:' | awk '{print $2}' || true)"
-risk="${risk:-high}"
+# risk: from the spec's front matter only. Low only if the branch's spec says exactly "low", the base's spec (if
+# any) agrees, and no changed path is high risk (docs/plan_index.yaml). Anything else, unknown included, is high.
+spec_risk() {
+  git -C "$root" show "$1:agent-tasks/${slug}.md" 2>/dev/null \
+    | awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } /^risk:/ { print $2; exit }' || true
+}
+branch_risk="$(spec_risk "origin/${branch}")"
+base_risk="$(spec_risk "$BASE")"
+risk=high
+if [ "$branch_risk" = low ] && { [ -z "$base_risk" ] || [ "$base_risk" = low ]; }; then risk=low; fi
+if [ "$risk" = low ]; then
+  escalate="$(git -C "$root" diff --name-only "${BASE}...origin/${branch}" \
+    | (cd "$root" && uv run --no-sync python scripts/agents/high_risk_paths.py) || true)"
+  if [ -n "$escalate" ]; then
+    echo "Declared low risk, but touches high-risk paths: $(echo "$escalate" | tr '\n' ' ')" >&2
+    risk=high
+  fi
+fi
 if [ ${#reviewers[@]} -eq 0 ]; then
   for a in gemini codex; do
     if [ "$a" != "$author" ]; then reviewers+=("$a"); break; fi

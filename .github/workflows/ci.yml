@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # After the dev-only `uv sync`, `uv run` must not re-sync the default groups (env: verifiers dev build).
+  UV_NO_SYNC: "1"
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -50,6 +54,10 @@ jobs:
   dashboard:
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:

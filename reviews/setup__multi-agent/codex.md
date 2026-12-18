@@ -1,0 +1,25 @@
+VERDICT: REQUEST_CHANGES
+
+1. **blocker — `.github/workflows/ci.yml:21`** — `astral-sh/setup-uv@v10` does not resolve. The action [stopped publishing major-version tags](https://github.com/astral-sh/setup-uv/releases/tag/v8.0.0) with v8. All four jobs fail before running their checks. Pin every occurrence to a published full release or commit SHA.
+
+2. **major — `scripts/fairness/check_preregistration.py:40`** — The checker considers only result files present in the current tree. An experiment can commit results, delete them, commit its registration, then add results under different filenames and pass CI. Check the history of the entire experiment’s results directory, including deleted files, and add a regression test for that sequence.
+
+3. **major — `scripts/dashboard/build.py:173`** — Result aggregation discards the recorded evaluation split. I verified that Fixpoint scores from `valid` and control scores from `test` produce a passing gate with no fairness warning. Retain split metadata, reject incompatible evaluation splits, and leave the gate unevaluated until the comparison is valid. Add a mixed-split regression test.
+
+4. **major — `agent-tasks/fairness-checker.md:21`** — The proposed checker permits arbitrary fields in `allowed_differences`. A group declaring `allowed_differences: [optimizer, training]` can compare arms with different learning rates and training budgets while passing the specified checks. Restrict exceptions to explicitly approved training-signal fields and add acceptance tests rejecting budget, initialization, precision and decoding exemptions.
+
+5. **major — `configs/protected_data.yaml:29`** — The protected paths miss actual held-out target descriptors and evaluation projects required by Phase 2 of `docs/PLAN.md`. I verified that `targets/oscs/khash__khash.yaml`, `targets/oscs/semver__semver.yaml`, `targets/2048.yaml` and paths under `data/ffmpeg/` and `data/qemu/` match no pattern. Extend the policy to cover the real target filenames and known evaluation projects. Test those paths directly.
+
+6. **major — `scripts/dashboard/build.py:157`** — The dashboard reads raw arm configurations without resolving YAML `include` or TOML `includes`. An inherited manifest without a decontamination log therefore escapes the data rule. PR snapshots also omit manifests referenced exclusively through includes. Share recursive configuration resolution with the fairness checker, use it during snapshot collection, and test inherited settings locally and on PR heads.
+
+7. **major — `scripts/dashboard/build.py:263`** — Open PR checks assume every head branch belongs to `origin`. A fork PR whose head is `main` can cause the dashboard to inspect the repository’s clean `origin/main` instead of the proposed changes. Fetch the PR-specific `refs/pull/<number>/head`, verify its commit against GitHub’s reported head SHA, and inspect that exact commit. Test a fork with a colliding branch name.
+
+8. **major — `docs/plan_index.yaml:514`** — The `code-bench/approach/**/scor*` pattern misses the existing CRUXEval scorer in `cruxeval/taskset.py` and its execution verifier in `cruxeval/verify.py`. A PR changing answer extraction or reward computation receives no protocol warning. Add the actual scorer and verifier paths to both protection lists and test them without the `human-approved` label.
+
+9. **major — `scripts/agents/review.sh:17`** — Reviewer selection trusts the branch’s declared risk without checking changed paths. The included `agent-helpers` spec already declares low risk while creating `docs/preregistration/TEMPLATE.md`, a high-risk path under `AGENTS.md`. A low-risk task touching scoring code would likewise skip Claude. Escalate when any changed path is high risk, treat unrecognized risk values as high, and test both cases.
+
+10. **major — `scripts/agents/finish-task.sh:12`** — `git add -A` followed by an automatic push stages every unignored file in the worktree. A locally generated dataset, checkpoint or `.env` file can be published before review. Stage explicitly reviewed task files and reject unexpected staged artifacts before committing or pushing.
+
+11. **minor — `.github/workflows/ci.yml:25`** — Plain `uv run` automatically synchronizes the default dependency groups, undoing the preceding dev-only sync. CI can consequently install the `verifiers` development build it explicitly intends to skip. Set `UV_NO_SYNC=1` after synchronization, including for nested test commands, or consistently pass the intended group options. See [uv’s synchronization behavior](https://docs.astral.sh/uv/concepts/projects/sync/).
+
+12. **minor — `agent-tasks/balance-tasks.md:22`** — The specification accepts mathematically infeasible thresholds without defining their behavior. A binary family cannot retain any nonempty sample with a maximum class share of `0.4`. Specify how to handle thresholds below `1 / number_of_classes` and add an acceptance test covering that case.

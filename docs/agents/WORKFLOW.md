@@ -83,7 +83,7 @@ Every script sources `configs/agents.env` (model IDs, effort, `BASE`, and API-ke
 Child `claude -p` processes spawned inside the Claude desktop app cannot use the app's sign-in and fail with "Not logged in" (and API keys are forbidden). When `CLAUDECODE` is set, all Claude steps run in the orchestrator session instead (outside the app, scripts retain `claude -p` fallback):
 
 - **`agent: claude` tasks**: `dispatch.sh claude <slug>` exits and directs you to create the worktree with `new-task.sh claude <slug>` and implement directly in the session.
-- **Claude reviews**: `review.sh` saves the diff prompt to `reviews/<agent>__<slug>/claude.prompt.md`; the orchestrator session writes `reviews/<agent>__<slug>/claude.md`.
+- **Claude reviews**: `review.sh` saves the diff prompt to `reviews/<agent>__<slug>/review.prompt.md`; the orchestrator session writes `reviews/<agent>__<slug>/claude.md`.
 - **Status narration**: `narrate.sh` builds `.review/narrate-input.md` and prints the prompt; the orchestrator session writes `docs/status/STATUS.md`.
 
 ## Pre-registrations and decision logs

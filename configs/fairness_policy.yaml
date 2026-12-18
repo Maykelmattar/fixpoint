@@ -1,0 +1,62 @@
+# Keys that arms of one comparison may never differ in, whatever a group's allowed_differences says
+# (fairness rule 1 and evaluation rule 3: same base, steps or tokens, data size, batch, sequence length,
+# precision, decoding, selection). A flattened config key is a budget key when any of its dotted segments,
+# lowercased, is listed below. Used by scripts/fairness/check_group.py. Changing this file is risk: high and
+# needs the human's approval.
+
+budget_segments:
+  # initialization
+  - base
+  - base_model
+  - model_name
+  - init
+  - init_checkpoint
+  - pretrained
+  - tokenizer
+  # optimization budget
+  - lr
+  - learning_rate
+  - optimizer
+  - scheduler
+  - warmup
+  - warmup_ratio
+  - warmup_steps
+  - weight_decay
+  - steps
+  - max_steps
+  - epochs
+  - num_epochs
+  - batch_size
+  - micro_batch_size
+  - global_batch_size
+  - gradient_accumulation
+  - gradient_accumulation_steps
+  - max_tokens
+  - tokens
+  # data size and sequence length
+  - num_examples
+  - data_size
+  - max_samples
+  - seq_len
+  - max_length
+  - max_seq_len
+  - context_length
+  # precision and hardware-dependent numerics
+  - precision
+  - dtype
+  - bf16
+  - fp16
+  - quantization
+  # decoding
+  - decoding
+  - temperature
+  - top_p
+  - top_k
+  - n_samples
+  - max_new_tokens
+  # selection
+  - selection
+  - seeds
+
+# allowed_differences entries must name the training signal. An entry is rejected when it is a budget key or
+# an ancestor of a key that differs and is a budget key (e.g. "training" covering training.max_steps).

@@ -499,6 +499,7 @@ high_risk_paths:
 - configs/protected_data.yaml
 - code-bench/benchmarks/**
 - code-bench/approach/**/scor*
+- code-bench/approach/environments/understanding/cruxeval/**
 - training/*.toml
 - experiments/*/configs/**
 - experiments/*/group.yaml
@@ -512,11 +513,14 @@ high_risk_paths:
 protected_paths:
 - code-bench/benchmarks/**
 - code-bench/approach/**/scor*
+- code-bench/approach/environments/understanding/cruxeval/**
 - src/fixpoint/scoring.py
 - training/*.toml
 - tasks/train.jsonl
 - tasks/eval.jsonl
-- docs/preregistration/E*.md
+- docs/preregistration/*.md
+- configs/protected_data.yaml
+- configs/fairness_policy.yaml
 
 decision_points:
 - id: M3-decision
