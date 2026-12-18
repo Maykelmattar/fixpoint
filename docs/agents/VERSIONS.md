@@ -33,7 +33,7 @@ No API keys and no usage-billed credits. Codex runs on the ChatGPT subscription,
 | `git submodule update --init --recursive` | top-level submodules only | `third_party/prime-rl/deps/prime-envs` uses an SSH URL (`git@github.com:...`) and fails without an SSH key. |
 | `uv run ruff check .` | ruff 0.17.8 added to `dev`, rules pinned to the classic set (`E4,E7,E9,F`), vendored code and upstream-copied evaluators excluded, `code-bench/approach` (own uv project and ruff config) excluded | ruff was not installed; ruff 0.17's wider defaults flag upstream benchmark code that must stay byte-identical. |
 | CI `uv sync` | `uv sync --frozen --no-default-groups --group dev` | the tests need only pytest and PyYAML; skips the `verifiers` dev build. |
-| Actions versions | `actions/checkout@v7`, `astral-sh/setup-uv@v10`, `actions/upload-artifact@v7` | latest releases on 2026-12-18 (`gh api repos/<r>/releases/latest`). |
+| Actions versions | `actions/checkout@v7`, `astral-sh/setup-uv@v10.4.2` (it publishes no major tag), `actions/upload-artifact@v7` | latest releases on 2026-12-18 (`gh api repos/<r>/releases/latest`). |
 | Frama-C `$HOME/.opam/4.14.1/bin/frama-c`, MOPSA `$HOME/.opam/frama-c-src/bin/mopsa-c` | not present on this machine (no `~/.opam`) | Frama-C/MOPSA tests skip; ask the human before work that needs them. |
 
 ## Verified flags

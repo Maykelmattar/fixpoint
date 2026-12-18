@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: false
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       # Only the dev group: the env group's verifiers dev build and the static-facts workspace member are
       # not needed by the tests (see docs/agents/VERSIONS.md).
       - run: uv sync --frozen --no-default-groups --group dev
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --frozen --no-default-groups --group dev
       - name: check experiment groups
         run: |
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # needs full history to date the first commit of each file
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --frozen --no-default-groups --group dev
       - name: pre-registration committed before first result
         run: uv run python scripts/fairness/check_preregistration.py experiments/
@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --frozen --no-default-groups --group dev
       - name: build
         env:
