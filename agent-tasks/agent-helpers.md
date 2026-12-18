@@ -6,7 +6,7 @@ plan_sections: ["Fairness rules for every decision 7"]
 experiments: []
 agent: gemini
 risk: low
-status: todo
+status: in_review
 blocked_reason: ""
 created: 2026-12-18
 done: null
