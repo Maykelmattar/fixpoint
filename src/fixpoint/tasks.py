@@ -14,12 +14,18 @@ Every answer comes from a static analyzer, never from running the program. Famil
 `certain` marks answers that follow from soundness alone: Eva and WP over-approximate,
 so "this never happens" is proved, while "this can happen" may be an artifact of
 imprecision. A taskset can keep only certain tasks, or weigh them differently.
+
+`fixpoint tasks --balance MAX_SHARE` optionally caps each gold answer's share in
+yes/no and pair families pooled across targets after per-target selection. Use
+a fraction strictly between 0 and 1 (e.g. 0.6). Infeasible families are dropped.
+The CLI records natural and retained counts in <out stem>.balance.json.
 """
 
 import json
 import random
 import re
-from collections import defaultdict
+import sys
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -237,8 +243,68 @@ def candidates(facts: list[dict], context: Context, entry: str) -> Iterator[dict
                        sorted(names), certain=False)
 
 
-def generate(facts_files: list[Path], max_per_family: int, max_lines: int, seed: int = 0) -> list[dict]:
-    """Tasks for every facts.jsonl, at most `max_per_family` per family and target, certain ones first."""
+def _class_cap(sizes: list[int], max_share: float) -> int:
+    """Largest feasible class size, or zero if even equal shares are too large."""
+    # For a given largest class k, clipping every class to k maximizes the
+    # total, hence minimizes the majority share. That share only grows with k.
+    low, high = 0, max(sizes)
+    while low < high:
+        k = (low + high + 1) // 2
+        if k / sum(min(size, k) for size in sizes) <= max_share:
+            low = k
+        else:
+            high = k - 1
+    return low
+
+
+def _class_counts(items: list[dict]) -> dict[str, Counter[str]]:
+    counts = defaultdict(Counter)
+    for item in items:
+        counts[item["family"]][json.dumps(item["answer"])] += 1
+    return dict(counts)
+
+
+def balance(tasks: list[dict], max_share: float, seed: int) -> tuple[list[dict], dict]:
+    """Subsample yes/no and pair families across targets, preserving the original tasks."""
+    if not 0 < max_share < 1:
+        raise ValueError("max_share must be strictly between 0 and 1")
+    kept, dropped = [], []
+    families = defaultdict(lambda: defaultdict(list))
+    # Fact ids are assigned at extraction, before the generation shuffle.
+    for item in sorted(tasks, key=lambda t: (t["target"], t["fact"])):
+        if item["format"] in ("yes_no", "pair"):
+            families[item["family"]][json.dumps(item["answer"])].append(item)
+        else:
+            kept.append(item)
+
+    for family, classes in sorted(families.items()):
+        cap = _class_cap([len(items) for items in classes.values()], max_share)
+        if not cap:
+            dropped.append(family)
+            reason = "only one answer class" if len(classes) == 1 else f"only {len(classes)} answer classes"
+            print(f"warning: dropping {family} ({reason} for --balance {max_share})", file=sys.stderr)
+            continue
+        rng = random.Random(f"{seed}:balance:{family}")
+        for items in classes.values():
+            kept.extend(rng.sample(items, cap) if len(items) > cap else items)
+
+    return kept, {
+        "max_share": max_share,
+        "seed": seed,
+        "natural": _class_counts(tasks),
+        "kept": _class_counts(kept),
+        "dropped": dropped,
+    }
+
+
+def generate(
+    facts_files: list[Path], max_per_family: int, max_lines: int, seed: int = 0,
+    *, max_share: float | None = None, balance_report: dict | None = None,
+) -> list[dict]:
+    """Select up to `max_per_family` per target and family, certain tasks first.
+
+    With `max_share`, balance the pooled selection and fill `balance_report` if supplied.
+    """
     tasks = []
     for path in facts_files:
         facts = [json.loads(line) for line in path.read_text().splitlines()]
@@ -256,6 +322,10 @@ def generate(facts_files: list[Path], max_per_family: int, max_lines: int, seed:
             rng.shuffle(items)
             items.sort(key=lambda item: not item["certain"])
             tasks.extend(items[:max_per_family])
+    if max_share is not None:
+        tasks, report = balance(tasks, max_share, seed)
+        if balance_report is not None:
+            balance_report.update(report)
     # Mixed order, so the first N tasks (vf-eval -n N) cover every family and target.
     random.Random(seed).shuffle(tasks)
     for i, item in enumerate(tasks):

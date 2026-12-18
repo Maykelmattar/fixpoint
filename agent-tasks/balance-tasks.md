@@ -6,7 +6,7 @@ plan_sections: ["Phase 2: Quality controls 1", "Current state of the repository:
 experiments: [E7, E20]
 agent: codex
 risk: high
-status: todo
+status: in_review
 blocked_reason: ""
 created: 2026-12-18
 done: null
@@ -20,7 +20,7 @@ A constant answer beats Qwen3-1.7B on every yes/no and branch family (for exampl
 
 - Balanced families: those whose tasks have `format` `yes_no` or `pair` (today: reachability, runtime_error, local_safety, branch). The class of a task is its gold `answer` (`[true, true]` etc. for `pair`). Families are pooled over all targets in the run.
 - For each balanced family, keep every task of the smallest classes and subsample larger classes, uniformly at random, until no class exceeds `MAX_SHARE` of the family's kept tasks, keeping as many tasks as possible. Deterministic for a given `--seed` (use `random.Random(f"{seed}:balance:{family}")`); independent of input file order.
-- A balanced family with a single class cannot be balanced: drop it from the output, print a warning to stderr, and list it under `dropped` in the sidecar.
+- A balanced family with a single class cannot be balanced: drop it from the output, print a warning to stderr, and list it under `dropped` in the sidecar. The same holds whenever `MAX_SHARE` is below `1 / (number of classes present)` (review round 1): the cap is never relaxed. Decision: docs/decisions/2026-12-18-balance-tasks.md.
 - Other families pass through untouched.
 - Balancing happens after the per-target `--max-per-family` selection and before the final shuffle and id assignment in `generate`.
 - Sidecar: `<out stem>.balance.json` next to `--out` (for `tasks/train.jsonl`: `tasks/train.balance.json`) with `{"max_share": ..., "seed": ..., "natural": {family: {class_as_string: count}}, "kept": {...}, "dropped": [families]}`. `natural` counts are those of the unbalanced run with the same arguments. Written only when `--balance` is set.
