@@ -32,26 +32,24 @@ for p in ${REVIEW_EXCLUDE:-}; do excludes+=(":(exclude)$p"); done
 git -C "$root" diff "${BASE}...origin/${branch}" -- . "${excludes[@]}" > "$out/diff.patch"
 size=$(wc -c < "$out/diff.patch")
 if [ "$size" -gt 200000 ]; then echo "Diff is ${size} bytes; split the task." >&2; exit 1; fi
-prompt="$(cat "$root/.github/REVIEW_PROMPT.md")
-
-<diff>
-$(cat "$out/diff.patch")
-</diff>"
+# The full prompt goes to a file: a single command-line argument is capped at 128 KB on Linux.
+{ cat "$root/.github/REVIEW_PROMPT.md"; printf '\n<diff>\n'; cat "$out/diff.patch"; printf '</diff>\n'; } > "$out/review.prompt.md"
+prompt="Read the file $out/review.prompt.md: it holds your review instructions and the diff under review. Follow those instructions exactly; your answer is the review in the output format given there. The current directory is a checkout of the reviewed branch, for context only."
 tmp="$(mktemp -d)"
 git -C "$root" worktree add --detach "$tmp" "origin/${branch}" >/dev/null
+trap 'git -C "$root" worktree remove --force "$tmp" 2>/dev/null || true' EXIT
 for r in "${reviewers[@]}"; do
   echo "Reviewing with $r ..." >&2
   case "$r" in
     claude)
       if [ -n "${CLAUDECODE:-}" ]; then
-        printf '%s\n' "$prompt" > "$out/claude.prompt.md"
-        echo "Claude review pending: the orchestrator session writes $out/claude.md" >&2
+        echo "Claude review pending: the orchestrator session reads $out/review.prompt.md and writes $out/claude.md" >&2
       else
-        (cd "$tmp" && claude -p "$prompt" --allowedTools "Read,Grep,Glob") > "$out/claude.md"
+        (cd "$tmp" && claude -p "$prompt" --add-dir "$out" --allowedTools "Read,Grep,Glob") > "$out/claude.md"
       fi ;;
     codex)  (cd "$tmp" && codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox read-only \
               --ephemeral -o "$out/codex.md" "$prompt") > "$out/codex.log" 2>&1 ;;
-    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --settings "$root/configs/agy-settings.json") > "$out/gemini.md" 2> "$out/gemini.log" ;;
+    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json") > "$out/gemini.md" 2> "$out/gemini.log" ;;
     *) echo "unknown reviewer $r" >&2; continue ;;
   esac
   if [ -n "$(git -C "$tmp" status --porcelain)" ]; then
@@ -59,6 +57,5 @@ for r in "${reviewers[@]}"; do
     git -C "$tmp" reset --hard --quiet && git -C "$tmp" clean -fd --quiet
   fi
 done
-git -C "$root" worktree remove --force "$tmp"
 
-grep -H -E "VERDICT" "$out"/*.md 2>/dev/null || true
+for f in "$out"/{gemini,codex,claude}.md; do [ -f "$f" ] && grep -H -m1 -E "VERDICT" "$f"; done || true
