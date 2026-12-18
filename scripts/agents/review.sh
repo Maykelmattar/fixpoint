@@ -48,7 +48,7 @@ for r in "${reviewers[@]}"; do
       fi ;;
     codex)  (cd "$tmp" && codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox read-only \
               --ephemeral -o "$out/codex.md" "$prompt") > "$out/codex.log" 2>&1 ;;
-    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan) > "$out/gemini.md" 2> "$out/gemini.log" ;;
+    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --settings "$root/configs/agy-settings.json") > "$out/gemini.md" 2> "$out/gemini.log" ;;
     *) echo "unknown reviewer $r" >&2; continue ;;
   esac
   if [ -n "$(git -C "$tmp" status --porcelain)" ]; then

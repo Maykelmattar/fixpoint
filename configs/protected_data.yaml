@@ -24,7 +24,7 @@ benchmark_test:
   - "**/core*bench/**"                # CoRe (added after K1)
   - "**/sv*trusteval*/**"             # SV-TrustEval-C (added after K1)
   # Our own held-out evaluation split
-  - "tasks/eval.jsonl"
+  - "**/tasks/eval.jsonl"
 
 evaluation_projects:
   # Projects held out by scripts/make_tasks.sh (EVAL_PROJECTS default); code from them never trains.

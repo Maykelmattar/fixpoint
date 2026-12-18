@@ -7,7 +7,7 @@ outputs/
 .pytest_cache/
 runs/*
 !runs/.gitkeep
-dashboard/
-.review/
+/dashboard/
+/.review/
 reviews/**/*.log
 reviews/**/*.prompt.md

@@ -22,7 +22,7 @@ export UV_NO_SYNC=1 UV_OFFLINE=1
 case "$agent" in
   codex)  codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox workspace-write \
             -o "$log.last" "$task" > "$log" 2>&1 ;;
-  gemini) "$GEMINI_BIN" -p "$task" --model "$GEMINI_MODEL" --mode accept-edits > "$log" 2>&1 ;;
+  gemini) "$GEMINI_BIN" -p "$task" --model "$GEMINI_MODEL" --mode auto --settings "$root/configs/agy-settings.json" > "$log" 2>&1 ;;
   claude) claude -p "$task" --permission-mode acceptEdits > "$log" 2>&1 ;;
   *) echo "unknown agent: $agent" >&2; exit 1 ;;
 esac
