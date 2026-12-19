@@ -2,8 +2,9 @@
 # Usage: [BASE=origin/<branch>] [REVIEW_EXCLUDE='path ...'] scripts/agents/review.sh <branch> [reviewer ...]
 # REVIEW_EXCLUDE drops paths from the diff (e.g. verbatim copies already checked with cmp); say so in the PR.
 # Default reviewers by the task's risk (agent-tasks/<slug>.md front matter on the branch; unknown = high):
-#   first pass: the non-Claude agent that did not write the branch (Gemini if possible);
-#   high risk:  plus Claude as final reviewer (plus Codex instead, if Claude wrote it).
+#   first pass: the non-Claude agent that did not write the branch (Gemini if possible; Claude if no such
+#               agent is available, e.g. Gemini's work while CODEX_AVAILABLE=0);
+#   high risk:  plus Claude as final reviewer (plus Codex instead, if Claude wrote it and Codex is available).
 # Inside the Claude app session, Claude's review is written by the orchestrator: the script saves the
 # prompt to reviews/<branch>/review.prompt.md and leaves claude.md to the session.
 set -euo pipefail
@@ -37,11 +38,18 @@ if [ "$risk" = low ]; then
   fi
 fi
 if [ ${#reviewers[@]} -eq 0 ]; then
-  for a in gemini codex; do
+  agents=(gemini)
+  if [ "${CODEX_AVAILABLE:-1}" = 1 ]; then agents+=(codex); fi
+  for a in "${agents[@]}"; do
     if [ "$a" != "$author" ]; then reviewers+=("$a"); break; fi
   done
+  if [ ${#reviewers[@]} -eq 0 ]; then reviewers+=("claude"); fi
   if [ "$risk" = "high" ]; then
-    if [ "$author" = "claude" ]; then reviewers+=("codex"); else reviewers+=("claude"); fi
+    if [ "$author" = "claude" ]; then
+      if [ "${CODEX_AVAILABLE:-1}" = 1 ]; then reviewers+=("codex"); fi
+    elif [[ " ${reviewers[*]} " != *" claude "* ]]; then
+      reviewers+=("claude")
+    fi
   fi
 fi
 echo "Task risk: $risk; reviewers: ${reviewers[*]}" >&2
@@ -61,7 +69,8 @@ trap 'rm -f -- "$body"; git -C "$root" worktree remove --force "$tmp" 2>/dev/nul
 git -C "$root" worktree add --detach "$tmp" "$reviewed" >/dev/null
 for r in "${reviewers[@]}"; do
   case "$r" in
-    claude|codex|gemini) ;;
+    claude|gemini) ;;
+    codex) if [ "${CODEX_AVAILABLE:-1}" != 1 ]; then echo "skipping codex: not available" >&2; continue; fi ;;
     *) echo "unknown reviewer $r" >&2; continue ;;
   esac
   if [ -f "$out/$r.md" ]; then mv -- "$out/$r.md" "$out/$r.prev.md"; fi

@@ -96,7 +96,14 @@ def test_review_rotates_reports_and_identifies_revision(repo: Path, in_app: bool
             'echo "VERDICT: REQUEST_CHANGES"\n'
         )
         script.chmod(0o755)
-    env = {**os.environ, "HOME": str(repo), "BASE": "origin/main", "CLAUDECODE": "1" if in_app else ""}
+    env = {**os.environ, "HOME": str(repo), "BASE": "origin/main", "CLAUDECODE": "1" if in_app else "",
+           "CODEX_AVAILABLE": "1"}
+    skipped = subprocess.run(
+        [ROOT / "scripts/agents/review.sh", "codex/foo", "codex"],
+        cwd=repo, env={**env, "CODEX_AVAILABLE": "0"}, text=True, capture_output=True, check=True,
+    )
+    assert "skipping codex: not available" in skipped.stderr
+    assert (reports / "codex.md").read_text() == old  # untouched when Codex is unavailable
     run = subprocess.run(
         [ROOT / "scripts/agents/review.sh", "codex/foo", "gemini", "codex", "claude"],
         cwd=repo,

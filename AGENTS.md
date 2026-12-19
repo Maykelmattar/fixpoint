@@ -20,8 +20,8 @@ Fixpoint trains code models on facts from sound static analyzers (Frama-C Eva, W
 
 ## Roles (designed to keep Claude usage low)
 - Claude Code: orchestrator. Writes task specs with acceptance tests, owns architecture, interfaces and AGENTS.md, gives the final review on high-risk changes, implements only tasks marked agent: claude.
-- Codex (newest model, high reasoning effort): default implementer; reviewer of Gemini's work.
-- Gemini (run through the Antigravity CLI, `agy`): implementer for low-risk tasks; first-pass reviewer of every change; whole-repo audit at milestone ends.
+- Codex: no longer available (2026-12-19); `CODEX_AVAILABLE=0` in configs/agents.env makes the scripts refuse it.
+- Gemini (run through the Antigravity CLI, `agy`): default implementer; first-pass reviewer of every change it did not write; whole-repo audit at milestone ends.
 - The human: decides, merges, runs anything on the cluster, owns credentials.
 
 ## Risk levels (set in each task's front matter)

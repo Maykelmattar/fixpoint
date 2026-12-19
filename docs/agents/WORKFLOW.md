@@ -15,15 +15,15 @@ Never use API keys or usage-billed credits. Every agent runs strictly on the hum
 ## Roles and work split
 
 - **Claude Code** (orchestrator): turns `docs/PLAN.md` into small test-first specs, owns architecture, interfaces, and `AGENTS.md`, writes pre-registrations and decision logs, gives the final review on high-risk changes, and implements only tasks marked `agent: claude`.
-- **Codex**: default implementer at high reasoning effort; reviewer of Gemini's work.
-- **Gemini (`agy`)**: implementer for low-risk tasks; first-pass reviewer of every change it did not write; whole-repo auditor at milestone ends.
+- **Codex**: no longer available (human, 2026-12-19). `CODEX_AVAILABLE=0` in `configs/agents.env` makes `dispatch.sh` and `review.sh` refuse it; set it to 1 if it returns.
+- **Gemini (`agy`)**: default implementer; first-pass reviewer of every change it did not write; whole-repo auditor at milestone ends.
 - **The human**: makes design decisions, merges PRs, runs cluster jobs, and owns credentials.
 
 | Work area | Implementer | Reviewers |
 | --- | --- | --- |
-| Fact extraction, task generation, scoring, decontamination, fairness checker, experiment configs, benchmark wrappers | Codex | Gemini, then Claude |
-| Training/evaluation pipelines, data loaders, tracers, analysis scripts | Codex | Gemini (Claude too if `risk: high`) |
-| Agent scripts, dashboard UI, docs, test scaffolding, refactors | Gemini | Codex |
+| Fact extraction, task generation, scoring, decontamination, fairness checker, experiment configs, benchmark wrappers | Gemini | Claude |
+| Training/evaluation pipelines, data loaders, tracers, analysis scripts | Gemini | Claude |
+| Agent scripts, dashboard UI, docs, test scaffolding, refactors | Gemini | Claude |
 | Architecture, interfaces, `AGENTS.md`, task specs & acceptance tests, pre-registrations, decision log entries | Claude | The human |
 | Anything that failed CI twice with another agent | Claude | Gemini |
 
@@ -94,8 +94,8 @@ Child `claude -p` processes spawned inside the Claude desktop app cannot use the
 ## Quota hygiene
 
 - **Protect Claude's budget**: Claude is the scarcest quota. Reserve it for specs, acceptance tests, pre-registrations, decision logs, high-risk reviews, reviewer disagreements, and tasks that failed CI twice. Claude reads diffs, test results, and review summaries rather than whole files.
-- **Default routing**: Codex at high effort implements most work; Gemini takes low-risk implementation and every first-pass review.
-- **When Codex is out of quota**: Route low-risk work to Gemini; high-risk work waits—do not spend Claude's quota replacing Codex.
+- **Default routing** (Codex no longer available): Gemini implements; Claude reviews Gemini's work and gives the final review on high-risk changes. Claude's own work gets Gemini's review.
+- **When Gemini is out of quota**: work waits; Claude takes only small fixes, not whole tasks.
 - **15% threshold**: If Claude implemented more than about 15% of a milestone's tasks, `docs/status/STATUS.md` must say why.
 - **Diff-only reviews & small tasks**: Reviewers see only the diff, and `review.sh` refuses diffs above 200 KB; keep tasks small. Gemini runs a whole-repo audit only at milestone ends.
-- **Check quotas**: Run `agy usage` for Gemini and `/status` inside Codex.
+- **Check quotas**: Run `agy usage` for Gemini.
