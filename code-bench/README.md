@@ -7,6 +7,7 @@ Benchmarks for comparing our code models against TRACED, the CodeXGLUE baselines
 
 ```
 benchmarks/traced/     TRACED + CodeXGLUE encoder tasks (TRACED's own scripts, CodeXGLUE evaluators)
+benchmarks/primevul/   PrimeVul encoder fine-tuning and authors' vulnerability metrics
 benchmarks/llm/        vLLM server + official CRUXEval, EvalPlus and LiveCodeBench harnesses
 benchmarks/swebench/   SWE-bench Verified: mini-swe-agent scaffold + official harness
 approach/              verifiers project (uv): our tasksets, e.g. environments/understanding/cruxeval
@@ -59,6 +60,29 @@ Deviations and gaps:
 - **ReVeal validation split.** TRACED released only train and test. `prepare_data.py` carves a stratified 2,268-row validation set (the paper's size) from train with seed 42, so we train on 13,599 rows instead of 15,867.
 - **Execution estimation.** The CodeNet execution-estimation data (path and value prediction) and its fine-tuning script are not in TRACED's release. That task has to be regenerated with TRACED's tracer (`third_party/TRACED_ICSE_24/tracer`, marked work-in-progress by the authors).
 - **Encoder families.** TRACED's scripts load RoBERTa-family encoders only (TRACED, UniXcoder, CodeBERT, GraphCodeBERT). Its CodeT5 and PLBART rows came from other code.
+
+### PrimeVul (encoders)
+
+`benchmarks/primevul/run.sh <model> [output_dir]` uses the official chronological
+train/validation/test release. It follows the authors' open-source encoder baseline recipe: 10 epochs
+(README, Standard Binary Classification: `num_train_epochs`), block size 512 (README: `block_size`),
+train batch 64 and eval batch 128 (README: `per_gpu_train_batch_size` and
+`per_gpu_eval_batch_size`), learning rate 2e-5 (README: `learning_rate`), 1,000 warmup steps
+(README: `warmup_steps`), max gradient norm 1.0 (README: `max_grad_norm`), and AdamW epsilon 1e-8
+(README: `adam_epsilon`). The default seed is 123456 (README: `seed`). Validation F1 selects the checkpoint.
+The implementation uses the same AdamW epsilon, zero weight decay, bias/LayerNorm no-decay groups,
+and linear warmup/decay scheduler as `os_expr/run_ft.py`; warmup is capped at total steps for short
+runs. As in the authors' roberta setup (`config.num_labels = 1`, `model.py`), the head is one logit with a sigmoid,
+trained with their binary cross-entropy (eps 1e-10); a function is predicted vulnerable when its probability
+exceeds 0.5. The checkpoint with the best validation F1 is kept, evaluated every 1,000 global steps and at each
+epoch end (`--evaluate_during_training`, `logging_steps` 1000). Deviations: a compact Transformers loop instead
+of the authors' trainer, and the first evaluation is saved even when its F1 is 0 (the authors then fall back to
+another checkpoint). Not tested end to end here: this machine has no torch; the K4 smoke run on the cluster is
+the first execution.
+The runner predicts both `primevul_test.jsonl` and `primevul_test_paired.jsonl`. The paired test is
+sliced with `PAIRS=N` in file order and records `selected_pairs.json`.
+`scripts/fetch_data.sh primevul` downloads the four JSONL files the runner needs from the original release
+(458 MB; sizes pinned) and writes the `SMOKE=1` subset to `data/primevul/smoke`.
 
 ### Verified locally
 
