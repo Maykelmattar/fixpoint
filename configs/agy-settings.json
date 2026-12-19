@@ -1,7 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "read_file",
+      "read_file(*)",
       "command(git)",
       "command(uv)",
       "command(ls)",
