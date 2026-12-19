@@ -10,7 +10,7 @@ and use a fresh image directory before repeating a run.
 
 Load your site's Slurm and Apptainer modules. The GPU partition must permit unprivileged
 Apptainer builds and registry/package downloads. Use a writable build cache with space
-for the unpacked CUDA image. Make the public Qwen3-0.6B and Qwen3-1.7B snapshots available
+for the unpacked CUDA image. Make the public Qwen3-0.6B, Qwen3-1.7B and microsoft/unixcoder-base-nine snapshots available
 in the cluster user's Hugging Face cache or allow downloads on the GPU nodes. No Prime
 account or API key is needed. The launcher uses local file monitoring.
 
