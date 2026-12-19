@@ -70,3 +70,14 @@ Pushed branch `claude/t4-noprereg`, draft PR #6: `experiments/E-noprereg` with o
 | Claude | setup scaffold (1 of 6, `agent: claude`: AGENTS.md, interfaces, scripts, CI, protection configs) | setup r1, r2 and final minors (scripts, configs, small matcher fix) | final high-risk reviews: T1, T2, T2b, canary, setup r1 |
 
 Claude implemented 1 of 6 tasks (17%), slightly above the 15% guideline: the setup scaffold defines AGENTS.md and the interfaces, which the setup file assigns to Claude. Claude also wrote all specs, decisions and review-round decisions. On 2026-12-19 the human asked for heavy-token work to go to Codex; from then on Codex implemented every fix round except one three-line matcher change and four one-line minors.
+
+## Acceptance criteria (2026-12-19)
+- [x] All three CLIs authenticated on subscriptions only (Codex: ChatGPT; Gemini: agy with Google AI Pro; Claude: this app session); `configs/agents.env` holds verified ids (`gpt-6.3-astra` high, `gemini-4-neon-high`); versions and flag differences in `docs/agents/VERSIONS.md`.
+- [x] Setup PR #1 with AGENTS.md, CLAUDE.md, GEMINI.md, scripts, CI, docs, dashboard. `@AGENTS.md` import verified for agy; for Claude it is Claude Code's documented import and cannot be checked headlessly inside the app (no `claude -p` sign-in, by design).
+- [x] `docs/plan_index.yaml`: the human delegated the judgment ("Do the judgment yourself"); decisions in `docs/decisions/2026-12-18-plan-index.md`. Dashboard builds locally (`make dashboard`) and in CI (manual run 50474601286, artifact `dashboard`); `tests/test_dashboard.py` passes.
+- [x] T1 and T2 (Codex) each have Gemini and Claude reports; T2b (Gemini) has Codex and Claude reports; CI green; PRs ready.
+- [x] T3 caught by CI, by both reviewers, and by the dashboard.
+- [x] T4 shown in the Experiments panel and explained in `STATUS.md`; result-before-preregistration caught by CI and the dashboard.
+- [x] This file (with the work split) and `docs/agents/WORKFLOW.md` written.
+
+**Checkpoint F:** the human delegated merging ("Auto merge dont wait for me"). Claude merges #1, then T1, T2 and T2b, with merge commits. The `human-approved` label on #1 (two protection configs) is left to the human; until then the dashboard shows red protocol drift for #1.
