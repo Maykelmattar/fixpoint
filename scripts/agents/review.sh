@@ -54,7 +54,7 @@ size=$(wc -c < "$out/diff.patch")
 if [ "$size" -gt 200000 ]; then echo "Diff is ${size} bytes; split the task." >&2; exit 1; fi
 # The full prompt goes to a file: a single command-line argument is capped at 128 KB on Linux.
 { cat "$root/.github/REVIEW_PROMPT.md"; printf '\n<diff>\n'; cat "$out/diff.patch"; printf '</diff>\n'; } > "$out/review.prompt.md"
-prompt="Read the file $out/review.prompt.md: it holds your review instructions and the diff under review. Follow those instructions exactly; your answer is the review in the output format given there. The current directory is a checkout of the reviewed branch, for context only."
+prompt="Read the file $out/review.prompt.md: it holds your review instructions and the diff under review. Follow those instructions exactly. Do not write any file; your answer is the review in the output format given there. The current directory is a checkout of the reviewed branch, for context only."
 tmp="$(mktemp -d)"
 body="$(mktemp)"
 trap 'rm -f -- "$body"; git -C "$root" worktree remove --force "$tmp" 2>/dev/null || true' EXIT
@@ -76,7 +76,7 @@ for r in "${reviewers[@]}"; do
       (cd "$tmp" && claude -p "$prompt" --add-dir "$out" --allowedTools "Read,Grep,Glob") > "$body" ;;
     codex)  (cd "$tmp" && codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox read-only \
               --ephemeral -o "$body" "$prompt" < /dev/null) > "$out/codex.log" 2>&1 ;;
-    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json" < /dev/null) > "$body" 2> "$out/gemini.log" ;;
+    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt Use only the read_file tool and run no shell command: headless agy denies shell commands and the review ends." --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json" < /dev/null) > "$body" 2> "$out/gemini.log" ;;
   esac
   if [ -s "$body" ]; then
     { printf 'Reviewed: %s\n' "$reviewed"; cat "$body"; } > "$out/$r.md"
