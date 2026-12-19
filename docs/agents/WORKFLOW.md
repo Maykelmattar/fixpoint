@@ -6,7 +6,7 @@ How Fixpoint splits work across Claude Code, Codex, Gemini (`agy`), and the huma
 
 Never use API keys or usage-billed credits. Every agent runs strictly on the human's subscription:
 
-- **Codex** (`gpt-6.3-astra`, high reasoning effort): ChatGPT sign-in (`forced_login_method = "chatgpt"`).
+- **Codex** (`gpt-6-luna`, high reasoning effort): ChatGPT sign-in (`forced_login_method = "chatgpt"`).
 - **Gemini** (`agy`, `gemini-4-neon-high`): Google AI Pro sign-in.
 - **Claude Code**: the Claude desktop app session only.
 
