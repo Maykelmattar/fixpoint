@@ -1,0 +1,68 @@
+# Paths that must never appear in a training data manifest (fairness rule 5, AGENTS.md "Never").
+# Patterns are fnmatch-style globs matched case-insensitively against each manifest entry, normalized to a
+# POSIX path; `**` matches any number of directories. Used by scripts/fairness/check_group.py and the
+# dashboard's data-drift rule. Changing this file is risk: high and needs the human's approval.
+
+benchmark_test:
+  # TRACED / CodeXGLUE fine-tuning benchmarks (code-bench/data/traced/...)
+  - "**/vul_detect/**/test*"          # Devign, ReVeal, D2A: test_func.csv
+  - "**/devign/**/test*"
+  - "**/reveal/**/test*"
+  - "**/d2a/**/test*"
+  - "**/clone/test*"                  # POJ-104: clone/test.jsonl
+  - "**/poj*104/**/test*"
+  - "**/primevul/**/*test*"
+  - "**/primevul*test*"
+  # LLM benchmarks: every item is test data
+  - "**/cruxeval*"                   # directories and flat files (cruxeval/, cruxeval.jsonl, cruxeval-x/)
+  - "**/cruxeval*/**"
+  - "**/livecodebench*"
+  - "**/livecodebench*/**"
+  - "**/evalplus*"
+  - "**/evalplus*/**"
+  - "**/humaneval*"
+  - "**/mbpp*"
+  - "**/reval*"
+  - "**/reval*/**"
+  - "**/swe*bench*"
+  - "**/swe*bench*/**"
+  - "**/core*bench*"                  # CoRe (added after K1)
+  - "**/core*bench*/**"
+  - "**/core/**/test*"
+  - "**/core_*test*"
+  - "**/sv*trusteval*"                # SV-TrustEval-C (added after K1)
+  - "**/sv*trusteval*/**"
+  # Our own held-out evaluation split
+  - "**/tasks/eval.jsonl"
+
+evaluation_projects:
+  # Static-facts projects held out by scripts/make_tasks.sh (EVAL_PROJECTS default): sources, facts, tasks, targets.
+  - "**/tasks/tasks.jsonl"           # All 250 tracked tasks come from 2048.
+  - "**/2048/**"
+  - "**/2048.*"
+  - "**/semver/**"
+  - "**/semver.*"
+  - "**/semver__*"
+  - "**/khash/**"
+  - "**/khash.*"
+  - "**/khash__*"
+  # Projects behind the vulnerability benchmarks (PLAN.md Phase 2, Decontamination): Devign (FFmpeg, QEMU),
+  # ReVeal (Chromium, Debian packages), D2A (OpenSSL, libav, nginx, httpd, libtiff, FFmpeg), PrimeVul.
+  # The Debian and PrimeVul project lists are long; the Phase 2 decontamination task adds them here (or as a
+  # generated list) with the human's approval. Until then, MinHash decontamination is the safeguard for them.
+  - "**/ffmpeg*/**"
+  - "**/ffmpeg*"
+  - "**/qemu*/**"
+  - "**/qemu*"
+  - "**/chromium*/**"
+  - "**/chromium*"
+  - "**/openssl*/**"
+  - "**/openssl*"
+  - "**/libav*/**"
+  - "**/libav*"
+  - "**/nginx*/**"
+  - "**/nginx*"
+  - "**/httpd*/**"
+  - "**/httpd*"
+  - "**/libtiff*/**"
+  - "**/libtiff*"

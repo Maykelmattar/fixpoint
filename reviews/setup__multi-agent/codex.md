@@ -1,0 +1,16 @@
+Reviewed: c3c6005b9b26623800cb442f2a08022b92667975
+VERDICT: REQUEST_CHANGES
+
+1. **blocker — `scripts/dashboard/build.py:221`** — Training inputs specified through `orchestrator.train.source[].env.taskset.tasks_path` bypass data checks. I verified that changing `training/rl.toml` to train on `/fixpoint/tasks/eval.jsonl` produces no data drift. Omitting `tasks_path` also selects the held-out `tasks/tasks.jsonl` by default. Check effective training-source paths against the protected-data policy, require their decontamination logs, and add regression tests covering explicit and default paths while allowing evaluation sources.
+
+2. **major — `scripts/dashboard/build.py:230`** — Result aggregation silently discards seeds absent from the current group configuration. With results for seeds 42, 43 and 44 in both arms, removing seed 44 from `group.yaml` can turn a losing comparison into a passing gate without fairness drift. I reproduced this in memory. Compare observed arm and seed identities against the declared sets, flag unexpected results, and prevent gate evaluation until discrepancies are resolved.
+
+3. **major — `docs/plan_index.yaml:516`** — Neither `protected_paths` nor `high_risk_paths` covers the benchmark submodule pins. A PR updating `code-bench/third_party/cruxeval`, `LiveCodeBench` or `TRACED_ICSE_24` can change the upstream implementation without triggering protocol drift or escalating a declared low-risk review. Add the benchmark submodules and `.gitmodules` to both policies and test gitlink changes.
+
+4. **major — `scripts/fairness/check_preregistration.py:79`** — The checker accepts the earliest historical registration even when it was subsequently deleted before results appeared. Committing a plan, deleting it, committing results, and then restoring the plan passes because the original addition remains an ancestor. Require the registration to exist in the history immediately preceding each result addition and test deletion followed by reinstatement.
+
+5. **major — `configs/protected_data.yaml:28`** — The CoRe patterns require `bench` after `core`, leaving ordinary CoRe dataset paths unprotected. I verified that `code-bench/data/CoRe/test.jsonl` matches no policy entry. The flat filename `data/primevul_test.jsonl` also escapes the directory-only PrimeVul pattern. Cover both layouts with targeted globs and positive and negative regression tests.
+
+6. **major — `scripts/dashboard/build.py:96`** — An existing remote-tracking base ref is trusted without refreshing it. A local dashboard with an outdated `origin/main` can classify a modification to a recently merged pre-registration as a new registration, suppressing the human-approval warning. Fetch the current base before classifying open-PR registration changes and treat an unsuccessful refresh as unavailable history. Add a test with an existing but stale remote-tracking ref.
+
+7. **minor — `scripts/agents/guard-staged.sh:5`** — The secret guard misses common credential filenames such as `api_key.txt`, `id_rsa` and `private.pem`. A small file with one of these names passes the guard and is included by `finish-task.sh` through `git add -A`. Extend the filename checks and add regression tests for these cases.

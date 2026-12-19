@@ -1,0 +1,536 @@
+# Draft from PLAN.md. Path policies follow AGENTS.md and the dashboard task.
+current_milestone: M0
+
+milestones:
+- id: M0
+  title: cluster bring-up
+  gate: One real RL step completes and the analyzer image extracts the clamp fixture.
+  core: true
+- id: M1
+  title: reproduction (Phase 1)
+  gate: Every Phase 1 row passes tolerance or carries a documented, accepted explanation. Harness frozen.
+  core: true
+- id: M2
+  title: data at scale (Phase 2)
+  gate: The soundness spot check passes on at least 1,000 executed programs. Every family is balanced.
+    The decontamination log has been reviewed. The corpus reaches TRACED’s pretraining size for the
+    head-to-head (fairness rule 6), with the larger corpus for E12 built separately.
+  core: true
+- id: M3
+  title: encoder study
+  gate: null
+  core: true
+  note: 'No explicit gate. Pretrain Fixpoint-UniXcoder and UniXcoder + MLM and run E2 and E3. If Fixpoint
+    does not beat UniXcoder + MLM, run E4 to E6 to find out why before any LLM work, and consider pivoting the paper
+    to the analysis of why static facts do not transfer.'
+- id: M4
+  title: encoder ablations, combined arm and behavior studies (E14, E16, E17 on the encoder)
+  gate: null
+  core: true
+  note: No explicit gate. E4 to E6.
+- id: M5
+  title: LLM study
+  gate: Fixpoint beats the format control on CRUXEval or REval with a confidence interval excluding zero.
+  core: true
+- id: M6
+  title: scale and real tasks
+  gate: null
+  core: false
+  note: No explicit gate. E12 at 4B, then E11 (SWE-bench, PrimeVul) on the best arm, and E13.
+- id: M7
+  title: write-up
+  gate: null
+  core: false
+  note: No explicit gate. Paper with all arms, controls, negative results and the released data card.
+
+checks:
+- id: K1
+  title: Novelty check
+  output: docs/LITERATURE.md. Related work updated
+  status: done
+  note: PDBERT-style encoder arm and CoRe added.
+- id: K2
+  title: C execution tracer
+  output: A working tracer (instrumentation or debugger based) validated on 100 programs, or a documented fallback
+  status: todo
+  note: Approach chosen (gdb on gcc -O0 -g builds, as TRACED); no tracer exists yet. See docs/decisions/2026-12-18-plan-index.md.
+- id: K3
+  title: Power analysis
+  output: docs/power.md with a seeds-per-benchmark table
+  status: todo
+  note: No result reported.
+- id: K4
+  title: Pilot
+  output: 'Pilot report on signal and pipeline performance at scale'
+  status: todo
+  note: No result reported.
+- id: K5
+  title: Confirm reference facts
+  output: Values recorded in the decision log
+  status: partial
+  note: TRACED effective batch and steps and CodeI/O stage-2 steps still need checking.
+
+research_questions:
+- id: RQ1
+  title: Does training on static facts improve code understanding over the same model with matched controls?
+  prediction: Yes on all-or-some-executions tasks, for both the encoder and the LLM
+  experiments:
+  - E2
+  - E7
+- id: RQ2
+  title: Which signal helps which task, and does combining them help more?
+  prediction: Static facts win on all-or-some-executions tasks, execution wins on input-specific tasks, the combination
+    is at least as good as the better one on each
+  experiments:
+  - E3
+  - E9
+  - E14
+- id: RQ3
+  title: Do internal representations encode program semantics after training?
+  prediction: Linear probes on hidden states decode value ranges, reachability and branch feasibility better than for
+    the base model and the controls
+  experiments:
+  - E15
+- id: RQ4
+  title: Does the model learn what programs do, or what the analyzer says, including its false alarms?
+  prediction: Trained on all facts, it copies a measurable share of Eva’s false alarms. `certain`-only training copies
+    fewer
+  experiments:
+  - E16
+- id: RQ5
+  title: Are predictions stable under changes that keep meaning, and do they change under changes that alter it?
+  prediction: Fixpoint is more invariant to meaning-preserving edits and more sensitive to meaning-changing edits than
+    the base and the execution control
+  experiments:
+  - E17
+- id: RQ6
+  title: 'How far does it generalize to unseen projects, longer code, deeper call chains and other languages?'
+  prediction: Accuracy falls with interprocedural depth. Transfer to C++ is stronger than to Python
+  experiments:
+  - E18
+- id: RQ7
+  title: Are answers to related questions logically consistent, and is confidence calibrated?
+  prediction: Fixpoint is more consistent and better calibrated than the base, because proved and unknown answers are
+    explicit in training
+  experiments:
+  - E19
+- id: RQ8
+  title: Which facts, analyzers, precision levels, data sizes and training formats matter?
+  prediction: Value ranges and runtime-error facts carry most of the transfer. Returns grow with data then flatten
+  experiments:
+  - E4
+  - E5
+  - E6
+  - E8
+  - E12
+  - E20
+- id: RQ9
+  title: Does it cost general coding ability, and does it change how agents work on real tasks?
+  prediction: No regression on code generation beyond seed noise. On SWE-bench, better fault localization and fewer
+    wasted test runs
+  experiments:
+  - E10
+  - E11
+  - E21
+- id: RQ10
+  title: Is a Fixpoint-trained LLM a better starting point for fine-tuning on widely used tasks such as vulnerability
+    detection?
+  prediction: Yes on PrimeVul and on vulnerable-versus-patched pairs, with the largest gains when task data is scarce, and
+    smaller gains on clone detection
+  experiments:
+  - E22
+  - E23
+  - E24
+
+experiments:
+- id: E0
+  question: Does our harness reproduce published numbers?
+  compares: Phase 1 work items
+  primary_metric: Within tolerance
+  tag: core
+- id: E1
+  question: Are our facts sound and how precise?
+  compares: Eva ranges versus observed values on executed CodeNet programs
+  primary_metric: Violation count (must be 0), range width ratio
+  tag: core
+- id: E2
+  question: Do static facts help an encoder?
+  compares: Fixpoint-UniXcoder versus UniXcoder + MLM versus UniXcoder
+  primary_metric: POJ-104 MAP@R, Devign Acc, ReVeal F1, D2A Acc, PrimeVul
+  tag: core
+- id: E3
+  question: Are static facts competitive with execution?
+  compares: Fixpoint-UniXcoder versus TRACED
+  primary_metric: Same, plus execution estimation if regenerated
+  tag: core
+- id: E4
+  question: Which facts transfer?
+  compares: Leave-one-family-out
+  primary_metric: Drop per task
+  tag: core
+- id: E5
+  question: Do proofs matter more than possibilities?
+  compares: '`certain`-only versus all facts'
+  primary_metric: Same
+  tag: core
+- id: E6
+  question: Does analyzer precision matter?
+  compares: Precision levels
+  primary_metric: Same
+  tag: core
+- id: E7
+  question: Does RL on facts improve an LLM?
+  compares: Base, format control, Fixpoint RL
+  primary_metric: CRUXEval-O/I, REval, CRUXEval-X C++, static-facts eval
+  tag: core
+- id: E8
+  question: SFT, RL or both?
+  compares: Fixpoint SFT, RL, SFT + RL
+  primary_metric: Same as E7
+  tag: core
+- id: E9
+  question: Static or execution signal for LLMs?
+  compares: Fixpoint versus execution control, same compute
+  primary_metric: Same as E7
+  tag: core
+- id: E10
+  question: No regressions?
+  compares: All LLM arms
+  primary_metric: EvalPlus, LiveCodeBench code generation
+  tag: extension
+- id: E11
+  question: Does it reach real tasks?
+  compares: Best Fixpoint LLM versus base, same scaffold
+  primary_metric: SWE-bench Verified resolved rate, PrimeVul (LLM setting)
+  tag: extension
+- id: E12
+  question: How does it scale?
+  compares: 10/30/100% data, 1.7B versus 4B
+  primary_metric: E7 metrics
+  tag: extension
+- id: E13
+  question: Is any gain contamination?
+  compares: Decontaminated versus raw corpus using benchmark items dated after base-model cutoff
+  primary_metric: Score difference
+  tag: extension
+- id: E14
+  question: Do static and execution signals complement each other?
+  compares: Combined arm versus each single-signal arm, same compute
+  primary_metric: Scores per pre-registered task class
+  tag: core
+- id: E15
+  question: What do hidden states encode?
+  compares: Layer-wise linear probes, all arms, with control tasks
+  primary_metric: Probe accuracy and selectivity
+  tag: extension
+- id: E16
+  question: Semantics or analyzer artifacts?
+  compares: All facts versus certain-only versus precision levels, on likely false alarms
+  primary_metric: Share of predictions siding with the analyzer against observed behavior
+  tag: core
+- id: E17
+  question: Is it robust to code changes?
+  compares: All arms on the transformation suite and familiar-pattern traps
+  primary_metric: Invariance rate, sensitivity rate, trap accuracy drop
+  tag: core
+- id: E18
+  question: How far does it generalize?
+  compares: Results sliced by length, call depth, loops, pointers, domain, language
+  primary_metric: Score per slice
+  tag: extension
+- id: E19
+  question: Consistent and calibrated?
+  compares: All arms on program-level question sets
+  primary_metric: Consistency rate, REval IC score, ECE, accuracy versus coverage
+  tag: extension
+- id: E20
+  question: Which training format works best?
+  compares: Format, rationales, reward shaping, balance, context, granularity, order
+  primary_metric: E2 and E7 metrics
+  tag: extension
+- id: E21
+  question: Do agents behave differently?
+  compares: Best Fixpoint LLM versus base on SWE-bench trajectories
+  primary_metric: Localization accuracy, test runs, steps to first correct edit
+  tag: extension
+- id: E22
+  question: Does Fixpoint training improve task fine-tuning?
+  compares: Same LLM, six Stage A arms, identical Stage B on PrimeVul, Devign, ReVeal, D2A, POJ-104
+  primary_metric: Each benchmark’s official metric. McNemar and paired bootstrap
+  tag: core
+- id: E23
+  question: Does it help more when task data is scarce?
+  compares: E22 with 1%, 10%, 100% of each train split
+  primary_metric: Gain over the none arm per data fraction
+  tag: core
+- id: E24
+  question: Are fine-tuned models more robust, and does fine-tuning keep the semantics?
+  compares: Vulnerable-versus-patched pairs, E17 suite and E15 probes before and after Stage B
+  primary_metric: Pair accuracy, invariance and sensitivity rates, probe accuracy
+  tag: core
+
+reproduction_targets:
+- id: traced-d2a
+  benchmark: D2A
+  model: TRACED
+  metric: Acc
+  published: 62.1
+  source: PLAN.md Phase 1
+- id: unixcoder-d2a
+  benchmark: D2A
+  model: UniXcoder
+  metric: Acc
+  published: 61.2
+  source: PLAN.md Phase 1
+- id: codebert-d2a
+  benchmark: D2A
+  model: CodeBERT
+  metric: Acc
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: graphcodebert-d2a
+  benchmark: D2A
+  model: GraphCodeBERT
+  metric: Acc
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: traced-devign
+  benchmark: Devign
+  model: TRACED
+  metric: Acc
+  published: 65.9
+  source: PLAN.md Phase 1
+- id: unixcoder-devign
+  benchmark: Devign
+  model: UniXcoder
+  metric: Acc
+  published: 65.3
+  source: PLAN.md Phase 1
+- id: codebert-devign
+  benchmark: Devign
+  model: CodeBERT
+  metric: Acc
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: graphcodebert-devign
+  benchmark: Devign
+  model: GraphCodeBERT
+  metric: Acc
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: traced-reveal
+  benchmark: ReVeal
+  model: TRACED
+  metric: F1
+  published: 50.4
+  source: PLAN.md Phase 1
+- id: unixcoder-reveal
+  benchmark: ReVeal
+  model: UniXcoder
+  metric: F1
+  published: 47.4
+  source: PLAN.md Phase 1
+- id: codebert-reveal
+  benchmark: ReVeal
+  model: CodeBERT
+  metric: F1
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: graphcodebert-reveal
+  benchmark: ReVeal
+  model: GraphCodeBERT
+  metric: F1
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: traced-poj-104
+  benchmark: POJ-104
+  model: TRACED
+  metric: MAP@R
+  published: 91.2
+  source: PLAN.md Phase 1
+- id: unixcoder-poj-104
+  benchmark: POJ-104
+  model: UniXcoder
+  metric: MAP@R
+  published: 89.5
+  source: PLAN.md Phase 1
+- id: codebert-poj-104
+  benchmark: POJ-104
+  model: CodeBERT
+  metric: MAP@R
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: graphcodebert-poj-104
+  benchmark: POJ-104
+  model: GraphCodeBERT
+  metric: MAP@R
+  published: null
+  source: PLAN.md Phase 1
+  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+- id: traced-codenet
+  benchmark: CodeNet
+  model: TRACED
+  metric: Exact match per path, per value
+  published: null
+  source: PLAN.md Phase 1
+  note: TRACED tables referenced. Regenerate or drop.
+- id: unixcoder-codenet
+  benchmark: CodeNet
+  model: UniXcoder
+  metric: Exact match per path, per value
+  published: null
+  source: PLAN.md Phase 1
+  note: TRACED tables referenced. Regenerate or drop.
+- id: unixcoder-size-models-primevul
+  benchmark: PrimeVul
+  model: UniXcoder-size models
+  metric: Pairwise accuracy, F1, VD-S
+  published: null
+  source: PLAN.md Phase 1
+  note: Use the authors’ release. Values unspecified.
+- id: semcoder-cruxeval-i
+  benchmark: CRUXEval-I
+  model: SemCoder
+  metric: null
+  published: 62.5
+  source: PLAN.md Phase 1
+  note: NeurIPS reference score. Metric label unspecified in Phase 1.
+- id: semcoder-cruxeval-o
+  benchmark: CRUXEval-O
+  model: SemCoder
+  metric: null
+  published: 65.1
+  source: PLAN.md Phase 1
+  note: NeurIPS reference score. Metric label unspecified in Phase 1.
+- id: semcoder-livecodebench-code-execution
+  benchmark: LiveCodeBench code execution
+  model: SemCoder
+  metric: null
+  published: 59.7
+  source: PLAN.md Phase 1
+  note: NeurIPS reference score. Metric label unspecified in Phase 1.
+- id: semcoder-s-cruxeval-i
+  benchmark: CRUXEval-I
+  model: SemCoder-S
+  metric: null
+  published: 63.6
+  source: PLAN.md Phase 1
+  note: NeurIPS reference score. Metric label unspecified in Phase 1.
+- id: semcoder-s-cruxeval-o
+  benchmark: CRUXEval-O
+  model: SemCoder-S
+  metric: null
+  published: 63.9
+  source: PLAN.md Phase 1
+  note: NeurIPS reference score. Metric label unspecified in Phase 1.
+- id: semcoder-s-livecodebench-code-execution
+  benchmark: LiveCodeBench code execution
+  model: SemCoder-S
+  metric: null
+  published: 61.2
+  source: PLAN.md Phase 1
+  note: NeurIPS reference score. Metric label unspecified in Phase 1.
+- id: base-cruxeval
+  benchmark: CRUXEval
+  model: null
+  metric: null
+  published: null
+  source: PLAN.md Phase 1
+  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: base-evalplus
+  benchmark: EvalPlus
+  model: null
+  metric: null
+  published: null
+  source: PLAN.md Phase 1
+  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: base-livecodebench-code-execution
+  benchmark: LiveCodeBench code execution
+  model: null
+  metric: null
+  published: null
+  source: PLAN.md Phase 1
+  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: base-reval
+  benchmark: REval
+  model: null
+  metric: null
+  published: null
+  source: PLAN.md Phase 1
+  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: base-cruxeval-x
+  benchmark: CRUXEval-X
+  model: null
+  metric: null
+  published: null
+  source: PLAN.md Phase 1
+  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: base-swe-bench-verified
+  benchmark: SWE-bench Verified
+  model: null
+  metric: Resolved rate
+  published: null
+  source: PLAN.md Phase 1
+  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: qwen2.5-coder-1.5b-instruct-humaneval+
+  benchmark: HumanEval+
+  model: Qwen2.5-Coder-1.5B-Instruct
+  metric: null
+  published: 66.5
+  source: PLAN.md Phase 1
+  note: EvalPlus leaderboard check. Metric label unspecified.
+
+tolerance_rule: pass if |mean - published| <= max(1.0, 2 * std)
+
+# README and report patterns cover their results tables. Unknown risk is high.
+high_risk_paths:
+- src/fixpoint/**
+- frama_c/**
+- environments/static_facts/**
+- scripts/make_tasks.sh
+- '**/*decontaminat*'
+- configs/protected_data.yaml
+- configs/fairness_policy.yaml
+- tasks/train.jsonl
+- tasks/eval.jsonl
+- .gitmodules
+- code-bench/third_party/**
+- code-bench/benchmarks/**
+- code-bench/approach/**/scor*
+- code-bench/approach/environments/understanding/cruxeval/**
+- training/*.toml
+- experiments/*/configs/**
+- experiments/*/group.yaml
+- scripts/fairness/**
+- docs/preregistration/**
+- docs/decisions/**
+- '**/README*'
+- '**/REPORT*'
+
+# Pre-registration protection applies to existing files.
+protected_paths:
+- .gitmodules
+- code-bench/third_party/**
+- code-bench/benchmarks/**
+- code-bench/approach/**/scor*
+- code-bench/approach/environments/understanding/cruxeval/**
+- src/fixpoint/scoring.py
+- training/*.toml
+- tasks/train.jsonl
+- tasks/eval.jsonl
+- docs/preregistration/*.md
+- configs/protected_data.yaml
+- configs/fairness_policy.yaml
+
+decision_points:
+- id: M3-decision
+  milestone: M3
+  condition: Fixpoint does not beat UniXcoder + MLM
+  action: Run E4 to E6 before any LLM work and consider pivoting to analysis of why static facts do not transfer.

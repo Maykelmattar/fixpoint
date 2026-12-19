@@ -7,3 +7,9 @@ outputs/
 .pytest_cache/
 runs/*
 !runs/.gitkeep
+/dashboard/
+/.review/
+reviews/**/*.log
+reviews/**/*.prompt.md
+reviews/**/diff.patch
+reviews/**/*.prev.md

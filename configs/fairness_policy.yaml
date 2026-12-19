@@ -1,0 +1,95 @@
+# Keys that arms of one comparison may never differ in, whatever a group's allowed_differences says
+# (fairness rule 1 and evaluation rule 3: same base, steps or tokens, data size, batch, sequence length,
+# precision, decoding, selection). A flattened config key is a budget key when any of its dotted segments,
+# lowercased, is listed below. Used by scripts/fairness/check_group.py. Changing this file is risk: high and
+# needs the human's approval.
+
+# Key paths in training/*.toml (union of rl, smoke and local, [] denotes an array of tables).
+# Model and optimization
+#   model.name, max_steps, seq_len, orchestrator.batch_size, trainer.optim.lr
+# Sampling and evaluation compute
+#   orchestrator.train.group_size, orchestrator.train.sampling.max_completion_tokens
+#   orchestrator.eval.sampling.max_completion_tokens, orchestrator.eval.interval
+#   orchestrator.eval.source[].select.limit
+# Source identity, paths and execution environment
+#   orchestrator.train.source[].name, orchestrator.eval.source[].name
+#   orchestrator.train.source[].env.taskset.id, orchestrator.eval.source[].env.taskset.id
+#   orchestrator.train.source[].env.taskset.tasks_path, orchestrator.eval.source[].env.taskset.tasks_path
+#   orchestrator.train.source[].env.agent.harness.id, orchestrator.eval.source[].env.agent.harness.id
+#   orchestrator.train.source[].env.agent.runtime.type, orchestrator.eval.source[].env.agent.runtime.type
+# Output path and empty tables
+#   output_dir, ckpt, inference
+
+budget_segments:
+  # initialization
+  - base
+  - base_model
+  - model  # training/rl.toml and smoke.toml set model.name
+  - model_name
+  - init
+  - init_checkpoint
+  - pretrained
+  - tokenizer
+  # optimization budget
+  - lr
+  - learning_rate
+  - optimizer
+  - optim  # training/rl.toml uses [trainer.optim]
+  - scheduler
+  - warmup
+  - warmup_ratio
+  - warmup_steps
+  - weight_decay
+  - steps
+  - max_steps
+  - epochs
+  - num_epochs
+  - batch_size
+  - micro_batch_size
+  - global_batch_size
+  - gradient_accumulation
+  - gradient_accumulation_steps
+  - max_tokens
+  - tokens
+  # Rollout counts (exact segment names, including per-input variants)
+  - group_size
+  - rollouts
+  - rollouts_per_example
+  - rollouts_per_prompt
+  - rollouts_per_sample
+  - rollouts_per_step
+  - num_rollouts
+  - num_generations
+  # Training and evaluation sampling and completion budgets
+  - sampling
+  - max_completion_tokens
+  # Evaluation frequency and sample cap (eval.interval and source[].select.limit)
+  - interval
+  - limit
+  # data size and sequence length
+  - num_examples
+  - data_size
+  - max_samples
+  - seq_len
+  - max_length
+  - max_seq_len
+  - context_length
+  # precision and hardware-dependent numerics
+  - precision
+  - dtype
+  - bf16
+  - fp16
+  - quantization
+  # decoding
+  - decoding
+  - temperature
+  - top_p
+  - top_k
+  - n_samples
+  - max_new_tokens
+  # selection
+  - selection
+  - seeds
+
+# allowed_differences entries must name the training signal. An entry is rejected when it is a budget key or
+# an ancestor of a key that differs and is a budget key (e.g. "training" covering training.max_steps).
