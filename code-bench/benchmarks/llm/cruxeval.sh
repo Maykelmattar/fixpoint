@@ -18,23 +18,42 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 crux=$root/third_party/cruxeval
 python=$(conda run -n codebench which python)
 cot=${COT:-0}
+monologue=${MONOLOGUE:-0}
 end=${LIMIT:-800}
+precision=${PRECISION:-bf16}
+if [[ -n ${MAX_LEN:-} ]]; then
+  max_len=$MAX_LEN
+elif [[ $monologue == 1 ]]; then
+  max_len=4096
+elif [[ $cot == 1 ]]; then
+  max_len=2048
+else
+  max_len=1024
+fi
+n_samples=${N_SAMPLES:-10}
+batch_size=${BATCH_SIZE:-10}
+
+prefix=""
+if [[ $monologue == 1 ]]; then
+  prefix=monologue_
+elif [[ $cot == 1 ]]; then
+  prefix=cot_
+fi
 
 for task in ${TASKS:-output_prediction input_prediction}; do
   mode=${task%_prediction}
-  run=$root/runs/llm/cruxeval/$name/$([[ $cot == 1 ]] && echo cot_ || true)temp0.2_$mode
+  run=$root/runs/llm/cruxeval/$name/${prefix}temp0.2_$mode
   mkdir -p "$run"
   extra=()
-  max_len=1024
-  if [[ $cot == 1 ]]; then extra=(--cot); max_len=2048; fi
+  if [[ $cot == 1 && $monologue != 1 ]]; then extra=(--cot); fi
   "$python" "$root/benchmarks/llm/cruxeval_main.py" "$crux/inference" \
     --model "$model" \
     --trust_remote_code \
     --tasks "$task" \
-    --batch_size 10 \
-    --n_samples 10 \
+    --batch_size "$batch_size" \
+    --n_samples "$n_samples" \
     --max_length_generation "$max_len" \
-    --precision bf16 \
+    --precision "$precision" \
     --limit 800 \
     --temperature 0.2 \
     --save_generations \
@@ -44,9 +63,14 @@ for task in ${TASKS:-output_prediction input_prediction}; do
     --shuffle \
     --tensor_parallel_size 1 \
     "${extra[@]}"
-  # combine_generations.py, for our single shard: keys become sample_<i>.
-  "$python" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump({f"sample_{k}": v for k, v in d.items()}, open(sys.argv[2], "w"), indent=4)' \
-    "$run/shard_0.json" "$run/generations.json"
+  # SemCoder's process_cruxeval.py extraction, otherwise upstream generation handling.
+  if [[ $monologue == 1 ]]; then
+    "$python" -I -c 'import json,sys; sys.path.insert(0,sys.argv[3]); from cruxeval_semcoder import extract; d=json.load(open(sys.argv[1])); mode=sys.argv[4]; json.dump({f"sample_{k}":[extract(x,mode) for x in v] for k,v in d.items()}, open(sys.argv[2], "w"), indent=4)' \
+      "$run/shard_0_raw.json" "$run/generations.json" "$root/benchmarks/llm" "$mode"
+  else
+    "$python" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump({f"sample_{k}": v for k, v in d.items()}, open(sys.argv[2], "w"), indent=4)' \
+      "$run/shard_0.json" "$run/generations.json"
+  fi
   if [[ $end != 800 ]]; then
     echo "LIMIT=$end: generations in $run (the official scorer needs all 800 problems)"
     continue

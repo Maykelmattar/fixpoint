@@ -1,0 +1,109 @@
+diff --git a/lcb_runner/lm_styles.py b/lcb_runner/lm_styles.py
+index d10b211..95d2f06 100644
+--- a/lcb_runner/lm_styles.py
++++ b/lcb_runner/lm_styles.py
+@@ -31,6 +31,7 @@ class LMStyle(Enum):
+     QwQ = "QwQ"
+     LLaMa3 = "LLaMa3"
+     DeepSeekR1 = "DeepSeekR1"
++    SemCoder = "SemCoder"
+ 
+     TogetherAI = "TogetherAI"
+ 
+@@ -57,6 +58,8 @@ class LanguageModel:
+ 
+ 
+ LanguageModelList: list[LanguageModel] = [
++    LanguageModel("semcoder/semcoder_1030", "SemCoder-1030", LMStyle.SemCoder, datetime(2024, 10, 30)),
++    LanguageModel("semcoder/semcoder_s_1030", "SemCoder-S-1030", LMStyle.SemCoder, datetime(2024, 10, 30)),
+     ## LLama3 Base (8B and 70B)
+     LanguageModel(
+         "meta-llama/Meta-Llama-3-8B",
+diff --git a/lcb_runner/prompts/code_execution.py b/lcb_runner/prompts/code_execution.py
+index cbf961d..8cd4710 100644
+--- a/lcb_runner/prompts/code_execution.py
++++ b/lcb_runner/prompts/code_execution.py
+@@ -65,6 +65,21 @@ assert {input} == ??
+ """
+ 
+ 
++def make_semcoder_output_prompt(s):
++    code, input = s
++    code = code.split("\n")
++    for i, line in enumerate(code, 1):
++        if line.strip() != "":
++            code[i - 1] = f"{line} # [L{i + 4}]"
++    code = "\n".join(code)
++    return (
++        "Simulate the Execution: You are given a Python function and an assertion containing a function input. "
++        "Complete the assertion containing the execution output corresponding to the given input in [ANSWER] and "
++        "[/ANSWER] tags.\n[PYTHON]\n"
++        f"{code}\nassert f({input}) == ??\n[/PYTHON]\n[MONOLOGUE]\n"
++    )
++
++
+ def format_prompt_execution(question, LanguageModelStyle):
+     return format_prompt_execution_base(question, LanguageModelStyle, False)
+ 
+@@ -79,7 +94,9 @@ def format_prompt_execution_base(
+     code = question.code
+     input = question.input
+     system_message = "You are an expert at Python programming, code execution, test case generation, and fuzzing."
+-    if cot:
++    if cot and LanguageModelStyle == LMStyle.SemCoder:
++        prompt = make_semcoder_output_prompt((code, input))
++    elif cot:
+         prompt = make_cot_output_prompt((code, input))
+     else:
+         prompt = make_direct_output_prompt((code, input))
+@@ -136,13 +153,13 @@ def format_prompt_execution_base(
+         return prompt
+     elif LanguageModelStyle == LMStyle.CodeLLaMaInstruct:
+         return prompt
+-    elif LanguageModelStyle == LMStyle.MagiCoder:
+-        return prompt
+-    elif LanguageModelStyle == LMStyle.WizardCoder:
++    elif LanguageModelStyle == LMStyle.GenericBase:
+         return prompt
+-    elif LanguageModelStyle == LMStyle.Phind:
+-        return prompt
+-    elif LanguageModelStyle == LMStyle.OC:
++    elif LanguageModelStyle == LMStyle.CodeQwenInstruct:
++        from lcb_runner.prompts.code_generation import PromptConstants
++
++        return f"{PromptConstants.SYSTEM_MESSAGE_CODEQWEN}\n\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
++    elif LanguageModelStyle == LMStyle.SemCoder:
+         return prompt
+     elif LanguageModelStyle == LMStyle.MistralWeb:
+         chat_messages = [
+@@ -153,30 +170,6 @@ def format_prompt_execution_base(
+             {"role": "user", "content": prompt},
+         ]
+         return chat_messages
+-    elif LanguageModelStyle == LMStyle.DracarysLlama:
+-        chat_messages = [
+-            {
+-                "role": "system",
+-                "content": system_message,
+-            },
+-        ]
+-        chat_messages += [
+-            {"role": "user", "content": prompt},
+-        ]
+-        from transformers import AutoTokenizer
+-
+-        tokenizer = AutoTokenizer.from_pretrained(
+-            "abacusai/Dracarys-Llama-3.1-70B-Instruct", padding_side="right", use_fast=False
+-        )
+-        return tokenizer.apply_chat_template(
+-            chat_messages,
+-            tokenize=False,
+-            add_generation_prompt=True,
+-            truncation=False,
+-            padding=False,
+-        )
+-    elif LanguageModelStyle == LMStyle.DracarysQwen:
+-        return prompt
+     else:
+         raise NotImplementedError(
+             f"LanguageModelStyle {LanguageModelStyle} not implemented"

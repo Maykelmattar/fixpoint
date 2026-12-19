@@ -114,7 +114,23 @@ LOCAL=/path/to/ckpt NAME=ours benchmarks/llm/livecodebench.sh Qwen/Qwen2.5-Coder
 
 - CRUXEval runs upstream `inference/main.py` (offline vLLM, no chat template, as in its run scripts) and `evaluation/evaluate_generations.py`.
 - EvalPlus runs `evalplus.evaluate` with the vLLM backend.
-- LiveCodeBench runs `lcb_runner.runner.main`. A fine-tuned model reuses its base model's registry entry, and so its prompt style, through `--local_model_path`. Upstream's `codeexecution` and `testoutputprediction` prompts have no branch for `CodeQwenInstruct`, the style of every registered Qwen instruct model, so with Qwen models they crash (`AttributeError: MagiCoder`; the pinned commit is upstream HEAD). `codegeneration` works. Code generation loads its data through a Hugging Face dataset script, hence `datasets==3.6.0` in `requirements.txt`.
+- LiveCodeBench runs `lcb_runner.runner.main`. A fine-tuned model reuses its base model's registry entry, and so its prompt style, through `--local_model_path`. Upstream's `codeexecution` and `testoutputprediction` prompts have no branch for `CodeQwenInstruct` (the style of every registered Qwen instruct model) or `GenericBase` and crash on stale enum checks (`AttributeError: MagiCoder`; the pinned commit is upstream HEAD). `scripts/setup_envs.sh` patches `codeexecution` (see below); only `testoutputprediction` remains unpatched. `codegeneration` works. Code generation loads its data through a Hugging Face dataset script, hence `datasets==3.6.0` in `requirements.txt`.
+
+#### SemCoder harness deviations
+
+`scripts/setup_envs.sh` applies [`patches/livecodebench-semcoder.patch`](patches/livecodebench-semcoder.patch) to the pinned LiveCodeBench submodule (upstream commit `28fef95e`). The patch follows the SemCoder authors' fork at `Robin-Y-Ding/LiveCodeBench@95141a6cc51cd734dae69c15fc1a0c3bb5614e8a`: it removes six stale enum branches in execution prompting, adds raw prompt dispatch for `GenericBase` and `SemCoder`, registers both SemCoder checkpoints, and adds the authors' monologue prompt verbatim. `CodeQwenInstruct` uses the exact ChatML framing derived from upstream's `code_generation.py` CodeQwen branch: `f"{PromptConstants.SYSTEM_MESSAGE_CODEQWEN}\n\n{prompt}<|im_end|>\n<|im_start|>assistant\n"`, which expands to `<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n\n{prompt}<|im_end|>\n<|im_start|>assistant\n`. Existing working styles retain their prompts.
+
+CRUXEval's upstream submodule is unchanged. `MONOLOGUE=1` opts into the author prompts, quote normalization and `process_cruxeval.py` extraction (run on `shard_0_raw.json`) in `benchmarks/llm/cruxeval_semcoder.py`, defaulting `MAX_LEN` to `4096`; the default prompt path is unchanged. `PRECISION`, `MAX_LEN`, `N_SAMPLES`, and `BATCH_SIZE` override the wrapper's existing defaults (`bf16`, `1024`/`2048`/`4096` for direct/CoT/monologue, `10`, `10`).
+
+SemCoder reproduction commands (run each checkpoint for each task):
+
+```bash
+for model in semcoder/semcoder_1030 semcoder/semcoder_s_1030; do
+  MONOLOGUE=1 PRECISION=fp16 MAX_LEN=4096 TASKS=input_prediction benchmarks/llm/cruxeval.sh "$model"
+  MONOLOGUE=1 PRECISION=fp16 MAX_LEN=4096 TASKS=output_prediction benchmarks/llm/cruxeval.sh "$model"
+  benchmarks/llm/livecodebench.sh "$model" codeexecution --cot_code_execution --n 1 --stop "[/ANSWER]" --dtype float16
+done
+```
 
 ### SWE-bench Verified
 
