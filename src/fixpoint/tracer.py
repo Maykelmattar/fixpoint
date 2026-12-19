@@ -25,6 +25,7 @@ class Trace:
 
     Status "truncated": the run reached max_steps, so the arrays hold its first max_steps steps. It has no exit code,
     partial stdout, no output check and no branch coverage, and a line missing from it may still run later.
+    Other failed statuses may hold partial steps for diagnostics only: select traces by status, not by lines.
     """
 
     status: str = "runtime_error"
