@@ -25,8 +25,8 @@ Fixpoint trains code models on facts from sound static analyzers (Frama-C Eva, W
 - The human: decides, merges, runs anything on the cluster, owns credentials.
 
 ## Risk levels (set in each task's front matter)
-- risk: high = anything that can change a fact, a label, a score or a comparison: src/fixpoint/ (facts, tasks, scoring, values, extraction), frama_c/, environments/static_facts/, scripts/make_tasks.sh, decontamination code, code-bench/benchmarks/ and code-bench/approach/ scorers, training/*.toml, experiments/*/ configs and group.yaml, scripts/fairness/, docs/preregistration/, results tables in READMEs and reports. Reviewed by the other non-Claude agent, then by Claude.
-- risk: low = everything else (agent scripts, dashboard UI, docs other than preregistrations and decisions, refactors without behavior change). Reviewed by the other non-Claude agent only; Claude reviews only if reviewers disagree or CI fails twice.
+- risk: high = anything that can change a fact, a label, a score or a comparison: src/fixpoint/ (facts, tasks, scoring, values, extraction), frama_c/, environments/static_facts/, scripts/make_tasks.sh, decontamination code, code-bench/benchmarks/ and code-bench/approach/ scorers, training/*.toml, experiments/*/ configs and group.yaml, scripts/fairness/, docs/preregistration/, results tables in READMEs and reports. Reviewed by the other non-Claude agent, then by Claude (Gemini's work: by Claude; Claude's work: by Gemini, while Codex is unavailable).
+- risk: low = everything else (agent scripts, dashboard UI, docs other than preregistrations and decisions, refactors without behavior change). Reviewed by the other non-Claude agent only (Claude reviews Gemini's work while Codex is unavailable), and by Claude if reviewers disagree or CI fails twice.
 - Unknown risk counts as high.
 
 ## Workflow

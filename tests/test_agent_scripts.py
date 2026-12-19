@@ -123,3 +123,16 @@ def test_review_rotates_reports_and_identifies_revision(repo: Path, in_app: bool
             assert report.read_text().splitlines() == [f"Reviewed: {sha}", "VERDICT: REQUEST_CHANGES"]
     assert sha in run.stdout and "APPROVE" not in run.stdout
     assert run.stdout.count("REQUEST_CHANGES") == (2 if in_app else 3)
+
+
+def test_dispatch_refuses_codex_before_creating_anything(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / "configs").mkdir()
+    (repo / "configs/agents.env").write_text((ROOT / "configs/agents.env").read_text())
+    env = {k: v for k, v in os.environ.items() if k != "CODEX_AVAILABLE"}
+    run = subprocess.run([ROOT / "scripts/agents/dispatch.sh", "codex", "foo"], cwd=repo, env=env,
+                         text=True, capture_output=True, check=False)
+    assert run.returncode == 1 and "Codex is not available" in run.stderr
+    assert not (tmp_path / "repo-wt").exists()

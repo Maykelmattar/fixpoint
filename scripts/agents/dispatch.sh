@@ -4,6 +4,9 @@ set -euo pipefail
 agent="$1"; slug="$2"
 root="$(git rev-parse --show-toplevel)"
 source "$root/configs/agents.env"
+if [ "$agent" = codex ] && [ "${CODEX_AVAILABLE:-1}" != 1 ]; then
+  echo "Codex is not available (CODEX_AVAILABLE=0 in configs/agents.env); dispatch to gemini" >&2; exit 1
+fi
 if [ "$agent" = claude ] && [ -n "${CLAUDECODE:-}" ]; then
   echo "Claude implements tasks inside the orchestrator session; create the worktree with new-task.sh claude $slug." >&2
   exit 2
@@ -21,9 +24,6 @@ log="$root/.review/dispatch-${agent}-${slug}.log"
 cd "$dir"
 # The sandbox has no network: uv must use the synced .venv as is.
 export UV_NO_SYNC=1 UV_OFFLINE=1
-if [ "$agent" = codex ] && [ "${CODEX_AVAILABLE:-1}" != 1 ]; then
-  echo "Codex is not available (CODEX_AVAILABLE=0 in configs/agents.env); dispatch to gemini" >&2; exit 1
-fi
 case "$agent" in
   codex)  codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox workspace-write \
             -o "$log.last" "$task" < /dev/null > "$log" 2>&1 ;;

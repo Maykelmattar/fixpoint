@@ -36,7 +36,7 @@ Each task spec sets `risk: high` (anything that can change a fact, label, score,
 1. **Task spec**: Claude writes `agent-tasks/<slug>.md` with front matter (`risk:`, `agent:`), file paths, and acceptance tests. Implementers must make those tests pass without weakening them; changing an acceptance test requires Claude's approval.
 2. **Worktree**: One task = one spec = one branch `<agent>/<slug>` = one worktree `<repo>-wt/<agent>-<slug>` created from `BASE` (`origin/main` by default in `configs/agents.env`), pre-synced with `uv sync --frozen` so sandboxed agents can run offline.
 3. **Implementation & PR**: The implementer edits only inside its worktree and leaves changes uncommitted for inspection. `finish-task.sh` checks `uv run ruff check .` and `uv run pytest -q`, commits, pushes `<agent>/<slug>`, and opens a draft PR.
-4. **Risk-based reviews**: `review.sh` runs read-only reviewers against the branch diff and writes reports to `reviews/<agent>__<slug>/`. Low-risk PRs get the other non-Claude agent; high-risk PRs also get Claude (or Codex if Claude wrote the branch). Reviewers check first for benchmark leakage, unequal arms, altered facts, and scoring or harness changes. Disagreements are settled by tests; design questions go to the human.
+4. **Risk-based reviews**: `review.sh` runs read-only reviewers against the branch diff and writes reports to `reviews/<agent>__<slug>/`. Low-risk PRs get the other non-Claude agent (Claude for Gemini's work while Codex is unavailable); high-risk PRs also get Claude (or Codex if Claude wrote the branch and Codex is available). Reviewers check first for benchmark leakage, unequal arms, altered facts, and scoring or harness changes. Disagreements are settled by tests; design questions go to the human.
 5. **CI**: `.github/workflows/ci.yml` runs on every PR and push to `main`:
    - `test`: `uv run ruff check .` and `uv run pytest -q`.
    - `fairness`: `scripts/fairness/check_group.py --all experiments/`.
@@ -57,19 +57,19 @@ Every script sources `configs/agents.env` (model IDs, effort, `BASE`, and API-ke
 - **`scripts/agents/dispatch.sh`**: Calls `new-task.sh`, exports `UV_NO_SYNC=1 UV_OFFLINE=1`, and runs Codex (`--sandbox workspace-write`) or Gemini (`agy --mode auto`) against `agent-tasks/<slug>.md`, logging to `.review/dispatch-<agent>-<slug>.log`. Leaves edits uncommitted.
 
   ```bash
-  scripts/agents/dispatch.sh codex fairness-checker
+  scripts/agents/dispatch.sh gemini fairness-checker
   ```
 
 - **`scripts/agents/finish-task.sh`**: Runs `ruff` and `pytest` in the worktree, commits, pushes, opens a draft PR, invokes `review.sh`, and refreshes the dashboard.
 
   ```bash
-  scripts/agents/finish-task.sh codex fairness-checker
+  scripts/agents/finish-task.sh gemini fairness-checker
   ```
 
 - **`scripts/agents/review.sh`**: Reads `risk:` from the branch's spec, diffs against `BASE` (excluding `uv.lock` and `reviews/`; refuses diffs > 200 KB), runs read-only reviewers (`codex --sandbox read-only --ephemeral`, `agy --mode plan`) in a temporary detached worktree, discards any accidental edits, and prints `VERDICT` lines. Pass optional reviewer names to override defaults.
 
   ```bash
-  scripts/agents/review.sh codex/fairness-checker
+  scripts/agents/review.sh gemini/fairness-checker
   ```
 
 - **`scripts/status/narrate.sh`**: Rebuilds `dashboard/data.json`, bundles it with recent commits and diffstats into `.review/narrate-input.md`, and produces `docs/status/STATUS.md` (5-line status, drift causes/fixes, open human decisions, work split). Run at milestone ends, after a failed gate, or on request—not in CI.
