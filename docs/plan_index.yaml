@@ -52,8 +52,8 @@ checks:
 - id: K2
   title: C execution tracer
   output: A working tracer (instrumentation or debugger based) validated on 100 programs, or a documented fallback
-  status: partial
-  note: TRACED used gdb. Validation on 100 programs remains open.
+  status: todo
+  note: Approach chosen (gdb on gcc -O0 -g builds, as TRACED); no tracer exists yet. See docs/decisions/2026-12-18-plan-index.md.
 - id: K3
   title: Power analysis
   output: docs/power.md with a seeds-per-benchmark table

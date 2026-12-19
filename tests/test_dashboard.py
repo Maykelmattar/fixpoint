@@ -26,11 +26,15 @@ def git(repo: Path, *args: str, **env: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, env={**os.environ, **env})
 
 
+def oid(repo: Path, ref: str = "HEAD") -> str:
+    return subprocess.check_output(["git", "rev-parse", ref], cwd=repo, text=True).strip()
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     git(root, "config", "user.name", "Test")
     git(root, "config", "user.email", "test@example.org")
     for path in ["docs/plan_index.yaml", "configs/protected_data.yaml"]:
@@ -39,6 +43,7 @@ def repo(tmp_path: Path) -> Path:
     write(root, "docs/preregistration/E2.md", "Plan")
     git(root, "add", ".")
     git(root, "commit", "-qm", "Register")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     return root
 
 
@@ -69,8 +74,11 @@ def group(repo: Path, **options: object) -> None:
     write(repo, "experiments/E2/group.yaml", yaml.safe_dump(dict(id="E2", arms=arms, seeds=[42, 43], **options)))
 
 
-def result(repo: Path, arm: str, seed: int, score: float) -> None:
-    write(repo, f"experiments/E2/results/{arm}-seed{seed}.json", json.dumps({"metrics": {"acc": score}}))
+def result(repo: Path, arm: str, seed: int, score: float, split: str | None = None) -> None:
+    content = {"metrics": {"acc": score}}
+    if split is not None:
+        content["split"] = split
+    write(repo, f"experiments/E2/results/{arm}-seed{seed}.json", json.dumps(content))
 
 
 def test_fairness(repo: Path) -> None:
@@ -106,6 +114,39 @@ def test_protocol(repo: Path) -> None:
     assert not items(build(repo, dict(pr, labels=[{"name": "human-approved"}])), "protocol")
     assert not items(build(repo, dict(PR, files=[{"path": "docs/preregistration/E9.md"}])), "protocol")
     fires(build(repo, dict(PR, files=[{"path": "docs/preregistration/E2.md"}])), "protocol")
+
+
+def test_protocol_uses_merge_first_parent(repo: Path) -> None:
+    path = "docs/preregistration/E9.md"
+    git(repo, "switch", "-qc", "register")
+    write(repo, path, "New plan")
+    git(repo, "add", path)
+    git(repo, "commit", "-qm", "Add plan", GIT_COMMITTER_DATE="2026-12-18T10:00:00Z")
+    git(repo, "switch", "-q", "main")
+    git(repo, "merge", "--no-ff", "--no-edit", "register")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    merged = dict(
+        PR,
+        state="MERGED",
+        mergeCommit={"oid": oid(repo)},
+        createdAt="2026-12-18T10:01:00Z",
+        mergedAt="2026-12-18T10:05:00Z",
+        files=[{"path": path}],
+    )
+    assert not items(build(repo, merged), "protocol")
+    merged["files"] = [{"path": "docs/preregistration/E2.md"}]
+    fires(build(repo, merged), "protocol")
+
+
+def test_protocol_uses_open_pr_base(repo: Path) -> None:
+    path = "docs/preregistration/E9.md"
+    write(repo, path, "New plan")
+    git(repo, "add", path)
+    git(repo, "commit", "-qm", "Add plan")
+    git(repo, "update-ref", "refs/remotes/origin/release", "HEAD")
+    pr = dict(PR, baseRefName="main", files=[{"path": path}])
+    assert not items(build(repo, pr), "protocol")
+    fires(build(repo, dict(pr, baseRefName="release")), "protocol")
 
 
 def test_reproduction(repo: Path) -> None:
@@ -158,6 +199,42 @@ def test_results(repo: Path) -> None:
     assert not items(build(repo), "results")
 
 
+def test_mixed_splits_block_gate(repo: Path) -> None:
+    group(repo, gate=dict(metric="acc", arm="fixpoint", baseline="control", min_delta=0))
+    for seed in [42, 43]:
+        result(repo, "fixpoint", seed, 0.50, "valid")
+        result(repo, "control", seed, 0.55, "test")
+    data = build(repo)
+    assert len(items(data, "fairness")) == 1
+    assert "split" in fires(data, "fairness")["reason"].lower()
+    assert not items(data, "results")
+    assert next(e for e in data["experiments"] if e["id"] == "E2")["gate"] == "pending"
+
+
+def test_boolean_metrics(repo: Path) -> None:
+    group(repo, gate=dict(metric="acc", arm="fixpoint", baseline="control", min_delta=0))
+    result(repo, "fixpoint", 42, False)
+    result(repo, "fixpoint", 43, 0.4)
+    for seed in [42, 43]:
+        result(repo, "control", seed, 0.55)
+    data = build(repo)
+    experiment = next(e for e in data["experiments"] if e["id"] == "E2")
+    assert experiment["arms"][0]["scores"]["acc"] == {"mean": 0.4, "n": 1, "ci95": None}
+    assert experiment["gate"] == "pending"
+    assert not items(data, "results")
+
+
+@pytest.mark.parametrize("suffix", ["yaml", "toml"])
+def test_missing_config(repo: Path, suffix: str) -> None:
+    group(repo)
+    path = repo / "experiments/E2/group.yaml"
+    name = f"missing.{suffix}"
+    path.write_text(path.read_text().replace("control.yaml", name))
+    data = build(repo)
+    assert len(items(data, "fairness")) == 1
+    assert name in fires(data, "fairness")["reason"]
+
+
 def test_offline_page(repo: Path) -> None:
     data = build(repo)
     assert {"overview", "experiments", "reproductions", "drift", "agents", "activity", "narrative"} <= data.keys()
@@ -177,11 +254,23 @@ def test_merged(repo: Path) -> None:
     assert text.endswith("---\nBody\n")
 
 
-def test_repository() -> None:
+def test_repository(tmp_path: Path) -> None:
     subprocess.run(
         ["uv", "run", "python", "scripts/fairness/check_preregistration.py", "experiments/"], cwd=ROOT, check=True
     )
-    subprocess.run(["uv", "run", "python", "scripts/dashboard/build.py", "--no-github"], cwd=ROOT, check=True)
+    subprocess.run(
+        ["uv", "run", "python", "scripts/dashboard/build.py", "--no-github", "--out", tmp_path], cwd=ROOT, check=True
+    )
+    assert (tmp_path / "index.html").is_file() and (tmp_path / "data.json").is_file()
+
+
+def finish_pr(repo: Path, *paths: str, head: str = PR["headRefName"]) -> dict:
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "PR changes")
+    git(repo, "update-ref", "refs/pull/1/head", "HEAD")
+    pr = dict(PR, headRefName=head, number=1, headRefOid=oid(repo), files=[{"path": p} for p in paths])
+    git(repo, "switch", "-q", "main")
+    return pr
 
 
 def test_pr_snapshot(repo: Path) -> None:
@@ -194,14 +283,66 @@ def test_pr_snapshot(repo: Path) -> None:
     path = "experiments/E2/configs/control.yaml"
     write(repo, path, "selection: {split: Test}\ndata: {manifest: configs/paths.txt}")
     write(repo, "configs/paths.txt", "# comment\nDEVIGN\\Test.csv # evaluation\n")
-    git(repo, "add", ".")
-    git(repo, "commit", "-qm", "Change one arm")
-    git(repo, "switch", "-q", "-")
-    data = build(repo, dict(PR, files=[{"path": path}]))
+    data = build(repo, finish_pr(repo, path))
     assert fires(data, "fairness")["link"] == PR["url"]
     assert fires(data, "data")["link"] == PR["url"]
     assert any("**/devign/**/test*" in item["reason"] for item in items(data, "data"))
     assert (repo / path).read_text() == "{}"
+
+
+def test_missing_pr_config(repo: Path) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    group(repo)
+    path = repo / "experiments/E2/group.yaml"
+    path.write_text(path.read_text().replace("control.yaml", "missing.toml"))
+    data = build(repo, finish_pr(repo, "experiments/E2/group.yaml"))
+    assert not items(data, "availability")
+    assert len(items(data, "fairness")) == 1
+    assert fires(data, "fairness")["link"] == PR["url"]
+
+
+@pytest.mark.parametrize("weaken_policy", [True, False])
+def test_fork_pr_checks_manifest_against_base(repo: Path, weaken_policy: bool) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    group(repo)
+    write(
+        repo,
+        "scripts/fairness/check_group.py",
+        "def check_group(path):\n"
+        "    policy = path.parents[2] / 'configs/protected_data.yaml'\n"
+        "    return [] if 'devign' in policy.read_text() else ['Missing base policy']\n",
+    )
+    write(repo, "experiments/E2/configs/control.yaml", "data: {manifest: paths.txt, decontamination_log: log.txt}")
+    write(repo, "log.txt", "clean")
+    write(repo, "paths.txt", TRAIN_PATH)
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Clean base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "switch", "-qc", "fork")
+    paths = ["paths.txt"]
+    write(repo, "paths.txt", TEST_PATH)
+    if weaken_policy:
+        paths.append("configs/protected_data.yaml")
+        write(repo, "configs/protected_data.yaml", "")
+    pr = finish_pr(repo, *paths, head="main")
+    data = build(repo, pr)
+    assert not items(data, "fairness")
+    item = fires(data, "data")
+    assert TEST_PATH in item["reason"] and item["link"] == PR["url"]
+    assert oid(repo, "origin/pr/1") == pr["headRefOid"] != oid(repo, "origin/main")
+    mismatch = build(repo, dict(pr, headRefOid=oid(repo)))
+    assert not items(mismatch, "data")
+    fires(mismatch, "availability", "amber")
+
+
+def test_skip_unrelated_pr(repo: Path) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "switch", "-qc", "docs")
+    write(repo, "README.md", "Update")
+    pr = finish_pr(repo, "README.md")
+    assert not items(build(repo, pr), "availability")
+    assert not (repo / ".git/FETCH_HEAD").exists()
 
 
 def test_decision_and_review(repo: Path) -> None:

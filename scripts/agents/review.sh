@@ -64,10 +64,13 @@ for r in "${reviewers[@]}"; do
         (cd "$tmp" && claude -p "$prompt" --add-dir "$out" --allowedTools "Read,Grep,Glob") > "$out/claude.md"
       fi ;;
     codex)  (cd "$tmp" && codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox read-only \
-              --ephemeral -o "$out/codex.md" "$prompt") > "$out/codex.log" 2>&1 ;;
-    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json") > "$out/gemini.md" 2> "$out/gemini.log" ;;
+              --ephemeral -o "$out/codex.md" "$prompt" < /dev/null) > "$out/codex.log" 2>&1 ;;
+    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json" < /dev/null) > "$out/gemini.md" 2> "$out/gemini.log" ;;
     *) echo "unknown reviewer $r" >&2; continue ;;
   esac
+  if [ "$r" != claude ] && [ ! -s "$out/$r.md" ]; then
+    echo "WARNING: $r produced an empty review (see $out/$r.log); re-run: scripts/agents/review.sh $branch $r" >&2
+  fi
   if [ -n "$(git -C "$tmp" status --porcelain)" ]; then
     echo "WARNING: $r modified files during review; discarding." >&2
     git -C "$tmp" reset --hard --quiet && git -C "$tmp" clean -fd --quiet
