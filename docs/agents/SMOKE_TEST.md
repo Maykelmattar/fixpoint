@@ -42,3 +42,13 @@ Branch `codex/canary-fairness` on top of `codex/fairness-checker`, no task file:
 - Dashboard (built on the T2 branch with live GitHub data): red **fairness** (lr; manifest), red **data** (Devign test file, both arms), amber **scope** (no `agent-tasks/canary-fairness.md`).
 - PR closed, remote and local branch deleted, dashboard rebuilt: **0** canary items left.
 - Side finding: the dashboard also flagged the setup PR itself (red protocol: it adds the protection configs without `human-approved`; amber scope: no task file, now `agent-tasks/multi-agent.md`).
+
+## T4: experiments panel, narrative, result before pre-registration (passed)
+Local branch `claude/t4-smoke` on `codex/fairness-checker`:
+1. Commit 1: `docs/preregistration/E-smoke.md`. Commit 2: `experiments/E-smoke` (control vs fixpoint, differ only in `stage_a.objective`; gate acc fixpoint - control > 0 naming the M3 decision point) and six dummy results: control 0.62/0.64/0.63, fixpoint 0.60/0.61/0.62.
+2. `check_group.py`: OK. `check_preregistration.py`: exit 0.
+3. Experiments panel: E-smoke registered 2026-12-19, 6/6 results, control 0.63 ± 0.011, fixpoint 0.61 ± 0.011 (95% CI), gate **fail**. Drift: red **results**, "acc difference -0.02 <= 0.0", with the M3 action.
+4. `scripts/status/narrate.sh` built the bundle; the orchestrator wrote `docs/status/STATUS.md` (five lines, each drift item with cause and fix, decisions, work split). Narrative panel showed it, not stale.
+Pushed branch `claude/t4-noprereg`, draft PR #6: `experiments/E-noprereg` with one result and no pre-registration.
+5. CI: `preregistration` job **failed** ("Results exist but pre-registration is missing or uncommitted"); `test` also failed (test_repository runs the same check on the repo). Dashboard: red **fairness** for E-noprereg, amber scope.
+6. PR #6 closed, both branches and worktrees deleted; dummies never reached a shared branch except the deleted one.
