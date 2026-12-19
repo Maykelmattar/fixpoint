@@ -71,6 +71,23 @@ def test_no_results(repo: Path) -> None:
     assert check(repo).returncode == 0
 
 
+def test_registration_reinstated_after_result(repo: Path) -> None:
+    register(repo)
+    commit(repo)
+    result(repo)
+    commit(repo)
+    plan = repo / "docs/preregistration/E2.md"
+    plan.unlink()
+    commit(repo)
+    (repo / "experiments/E2/results/a-seed43.json").write_text("{}")
+    commit(repo)
+    plan.write_text("Plan")
+    commit(repo)
+    run = check(repo)
+    assert run.returncode == 1
+    assert "a-seed43.json" in run.stdout
+
+
 def test_registration_on_parallel_branch(repo: Path) -> None:
     commit(repo)
     subprocess.run(["git", "switch", "-qc", "plan"], cwd=repo, check=True)

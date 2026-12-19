@@ -82,6 +82,8 @@ def check_experiment(
         return None, "Results exist but pre-registration is missing or uncommitted" if results else None
     registered, date = registration
     for commit, path in additions.items():
+        if not exists(repo, f"{commit}^1:{relative}"):
+            return date, f"{path} ({commit[:10]}) has no pre-registration in its parent commit"
         if (
             registered == commit
             or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", registered, commit]).returncode

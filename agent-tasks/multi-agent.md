@@ -35,3 +35,20 @@ Decisions by the orchestrator, one regression test per item:
    pattern is exempt under `tests/fixtures/` and `docs/`. Tests (tests/test_agent_scripts.py, temp git repos):
    `docs/.env` and `tests/fixtures/credentials.json` refused; `tests/fixtures/data/x.json` allowed.
 7. Dashboard: a malformed PR config (`arms: null`) marks that PR unavailable (amber) and the build continues.
+
+## Review round 4 (Codex verification, 2026-12-19): implemented by Codex, verified by Claude on the diff (last round)
+Fix items 1 to 7 of reviews/setup__multi-agent/codex.md (Reviewed: c3c6005), each with a regression test:
+1. Dashboard data checks also cover training sources in `training/*.toml` and arm configs:
+   `orchestrator.train.source[].env.taskset.tasks_path` is checked against configs/protected_data.yaml; an omitted
+   `tasks_path` resolves to the taskset default (`tasks/tasks.jsonl`, see environments/static_facts) and is checked
+   too. Evaluation sources (`orchestrator.eval.*`) are exempt. Tests: explicit eval.jsonl path, default path, eval source allowed.
+2. Results whose arm or seed is not declared in group.yaml produce red fairness drift and block gate evaluation.
+3. `.gitmodules` and the benchmark submodule paths (`code-bench/third_party/**`) join both protected_paths and
+   high_risk_paths; test a gitlink change.
+4. check_preregistration.py: the registration must exist in the tree of the parent of every commit that adds a
+   result; test delete-then-reinstate.
+5. protected_data.yaml: CoRe paths (`**/core/**/test*`, `**/core_*test*` style, case-insensitive) and flat PrimeVul
+   files (`**/primevul*test*`); positive and negative tests.
+6. For open PRs that change a registration, fetch the base ref before classifying; a failed fetch is unavailable
+   history (fail closed); test a stale remote-tracking ref.
+7. guard-staged.sh also refuses `api_key*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`; tests.
