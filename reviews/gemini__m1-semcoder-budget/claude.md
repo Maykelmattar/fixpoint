@@ -11,3 +11,6 @@ Independently verified at the sources:
 Arithmetic re-derived: ceil(88,783 / 128) = 694 micro-batches, 694 / 4 = 173.5, floored to 173 steps per epoch, x 2 = 346.
 
 Matching the released checkpoint (346 steps) rather than the paper's naive 365 is the fair choice: it avoids a ~5% step advantage for Fixpoint. Unresolved items (main-run max length, SemCoder-S row count) are flagged, not guessed. They apply equally to every Fixpoint arm on that base.
+
+## Round 2 resolution (Claude)
+Codex's two rounds point in opposite directions: round 1 said matching 346 trainer steps gives Fixpoint more updates, and round 2 said matching 332 updates gives it less data. Both are true, and no budget matches both. I chose 332 updates as the primary budget, because it never favors Fixpoint, with a pre-stated sensitivity run at 346 steps; a claim must hold at both. SemCoder-S's 203,414 examples is marked as a working assumption. Review rounds are capped at two, so this is the orchestrator's judgment.
