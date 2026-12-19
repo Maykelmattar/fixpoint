@@ -1,0 +1,4 @@
+VERDICT: APPROVE
+
+- **minor — `scripts/agents/task_status.py:63`** — Listing accepts duplicate YAML keys while `--set` rejects them. A task containing `status: blocked` followed by `status: done` is counted as done even though it cannot be updated. Use the same duplicate-key validation for both operations and add a regression test.
+- **minor — `scripts/agents/task_status.py:149`** — The next-line check rejects standalone YAML comments. A valid `status: todo` followed by `# Completion date` and `done: null` causes `--set` to exit 1. Allow unindented comment lines while retaining the final YAML validation, and test that the comment remains byte-for-byte unchanged.
