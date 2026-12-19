@@ -1,6 +1,6 @@
 ---
 id: k5-reference-facts
-title: K5 open items: TRACED effective batch and steps; CodeI/O stage-2 steps
+title: "K5 open items: TRACED effective batch and steps; CodeI/O stage-2 steps"
 milestone: M0
 plan_sections: ["Before kickoff: K5", "Fairness rules for every decision"]
 experiments: [E2]
@@ -12,6 +12,7 @@ created: 2026-12-19
 done: null
 ---
 # Goal
+Exception to the role split, by the kickoff plan: Gemini drafts this decision entry; it is reviewed as high risk (Codex, then Claude).
 Close the two open K5 items so the matched budget for fairness rule 6 is fixed.
 
 # Inputs

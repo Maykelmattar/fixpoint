@@ -1,6 +1,6 @@
 ---
 id: part2-kickoff
-title: Part 2 kickoff: milestone, research-artifact and review-round rules, K/M0 task specs
+title: "Part 2 kickoff: milestone, research-artifact and review-round rules, K/M0 task specs"
 milestone: M0
 plan_sections: ["Before kickoff", "Milestones and order of work"]
 experiments: []
