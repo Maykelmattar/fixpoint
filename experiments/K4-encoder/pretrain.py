@@ -19,16 +19,26 @@ def examples(rows: list[dict], family: str, size: int, seed: int) -> list[dict]:
             raise ValueError(f"Need {size // 2} {family} tasks with answer {answer}, got {len(pool)}")
         selected.extend(rng.sample(pool, size // 2))
     rng.shuffle(selected)
+    for row in selected:
+        split_code(row)  # Check every anchor before loading the model.
     return selected
+
+
+def split_code(row: dict) -> tuple[str, str]:
+    """Split the rendered code at the queried line, which a truncated snippet can omit."""
+    code = row["prompt"].split("```c\n", 1)[1].rsplit("\n```", 1)[0]
+    lines = [text.split(" | ", 1) for text in code.splitlines()]
+    index = next((i for i, (number, _) in enumerate(lines) if int(number) == row["line"]), None)
+    if index is None:
+        raise ValueError(f"Missing line {row['line']} in rendered code for task {row['id']}")
+    before = "".join(text + "\n" for _, text in lines[:index])
+    after = "\n".join(text for _, text in lines[index:])
+    return before, after
 
 
 def encode(row: dict, tokenizer, length: int) -> tuple[dict, int]:
     """Anchor a code window at the first token of the queried source line."""
-    code = row["prompt"].split("```c\n", 1)[1].rsplit("\n```", 1)[0]
-    lines = [text.split(" | ", 1) for text in code.splitlines()]
-    index = next(i for i, (number, _) in enumerate(lines) if int(number) == row["line"])
-    before = "".join(text + "\n" for _, text in lines[:index])
-    after = "\n".join(text for _, text in lines[index:])
+    before, after = split_code(row)
     left = tokenizer.encode(before, add_special_tokens=False)
     right = tokenizer.encode(after, add_special_tokens=False)
     width = length - 2  # RoBERTa BOS and EOS
@@ -50,7 +60,7 @@ def main() -> None:
     data = cfg["data"]
     if not Path(data["decontamination_log"]).read_text().strip():
         raise SystemExit("Missing K4 decontamination record")
-    train = Path(Path(data["manifest"]).read_text().strip())
+    train = Path(data["tasks_path"])
     rows = [json.loads(line) for line in train.read_text().splitlines()]
     selected = examples(rows, data["family"], data["num_examples"], cfg["seed"])
     out = Path("runs/K4-encoder") / arm

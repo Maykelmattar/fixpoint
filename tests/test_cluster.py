@@ -62,8 +62,12 @@ esac
     run("smoke_rl")
     pilot = tmp_path / "runs/k4"
     pilot.mkdir()
-    for name in ("fixpoint.jsonl", "shuffled.jsonl", "fixpoint.balance.json", "decontamination.log"):
+    for name in ("fixpoint.jsonl", "shuffled.jsonl", "fixpoint.balance.json"):
         (pilot / name).write_text("fixture")
+    audit = tmp_path / "configs/k4"
+    audit.mkdir(parents=True)
+    (audit / "facts.txt").write_text("out/train/facts.jsonl\n")
+    (audit / "decontamination.log").write_text("fixture")
     run("k4_rl", "shuffled")
     train, analyzers, extract, version, tasks, smoke, rl = (tmp_path / "calls").read_text().splitlines()
     assert train.endswith("/train.sif containers/train.def")
@@ -107,11 +111,22 @@ def test_group(name: str) -> None:
             )
 
 
+def reachability(i: int) -> dict:
+    return {
+        "id": i,
+        "family": "reachability",
+        "answer": i % 2 == 0,
+        "certain": i % 2 == 1,
+        "prompt": "intro\n```c\n  41 | return;\n```\nquestion",
+        "line": 41,
+    }
+
+
 def test_pilot_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(ROOT))
     from scripts.cluster.prepare_k4 import shuffled, training_files
 
-    rows = [{"id": i, "family": "reachability", "answer": i % 2 == 0, "certain": i % 2 == 1} for i in range(10)]
+    rows = [reachability(i) for i in range(10)]
     rows.append({"id": 10, "family": "branch", "answer": [True, False], "certain": True})
     control = shuffled(rows, 42)
     assert control == shuffled(rows, 42) and control != rows
@@ -121,6 +136,9 @@ def test_pilot_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     encoder = runpy.run_path(str(ROOT / "experiments/K4-encoder/pretrain.py"))
     selected = encoder["examples"](rows, "reachability", 8, 42)
     assert len({row["id"] for row in selected}) == 8 and sum(row["answer"] for row in selected) == 4
+    truncated = dict(rows[0], line=42, prompt=rows[0]["prompt"] + " about line 42")
+    with pytest.raises(ValueError, match="line 42"):
+        encoder["examples"]([truncated, rows[1]], "reachability", 2, 42)
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / "configs").symlink_to(ROOT / "configs")
@@ -133,6 +151,66 @@ def test_pilot_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     Path("facts.jsonl").write_text(json.dumps({"target": "semver/semver"}))
     with pytest.raises(SystemExit, match="Held-out"):
         training_files(manifest)
+
+
+@pytest.fixture
+def k4_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.syspath_prepend(str(ROOT))
+    monkeypatch.chdir(tmp_path)
+    for path in ("experiments", "configs", "training"):
+        shutil.copytree(ROOT / path, path)
+    Path("pyproject.toml").touch()
+    Path("tasks").symlink_to(ROOT / "tasks")
+    Path("configs/k4").mkdir(exist_ok=True)
+    Path("configs/k4/facts.txt").write_text("out/train/facts.jsonl\n")
+    Path("configs/k4/decontamination.log").write_text("reviewed fixture")
+    return tmp_path
+
+
+def test_k4_audit(k4_repo: Path) -> None:
+    from scripts.dashboard.build import data_state
+    from scripts.fairness.check_group import check_group, load_config
+
+    manifest = Path("configs/k4/facts.txt")
+    assert subprocess.run(["git", "check-ignore", manifest, "configs/k4/decontamination.log"], cwd=ROOT).returncode == 1
+    groups = [Path("experiments") / name / "group.yaml" for name in ("K4-encoder", "K4-llm")]
+    for group in groups:
+        for arm in yaml.safe_load(group.read_text())["arms"]:
+            cfg, _ = load_config(group.parent / arm["config"])
+            state = data_state(k4_repo, cfg)
+            assert state["logged"] and "out/train/facts.jsonl" in state["entries"]
+    manifest.write_text("out/2048/facts.jsonl\n")
+    for group in groups:
+        assert any("evaluation_projects" in error for error in check_group(group))
+
+
+@pytest.mark.parametrize("short", [True, False, None])
+def test_prepare_k4(k4_repo: Path, monkeypatch: pytest.MonkeyPatch, short: bool | None) -> None:
+    from scripts.cluster.prepare_k4 import main
+
+    Path("out/train").mkdir(parents=True)
+    Path("out/train/facts.jsonl").write_text('{"target":"train"}\n')
+    Path("runs/k4").mkdir(parents=True)
+    cli = k4_repo / "image-fixpoint"
+    cli.write_text("""#!/bin/bash
+set -eu
+[[ $1 == tasks && $4 == out/train/facts.jsonl && $5 == --out ]]
+cp retained.jsonl "$6"
+""")
+    cli.chmod(0o755)
+    monkeypatch.setenv("FIXPOINT", str(cli))
+    rows = [reachability(i) for i in range(256)]
+    if short is not None:
+        rows[0 if short else 1]["family"] = "local_safety"
+    Path("retained.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    control = Path("runs/k4/shuffled.jsonl")
+    if short is None:
+        main()
+        assert len(control.read_text().splitlines()) == 256
+    else:
+        with pytest.raises(SystemExit, match=f"Need 128 reachability tasks with answer {short}, got 127"):
+            main()
+        assert not control.exists()
 
 
 def test_encoder_window() -> None:

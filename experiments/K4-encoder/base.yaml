@@ -1,8 +1,9 @@
 model: microsoft/unixcoder-base-nine
 seed: 42
 data:
-  manifest: experiments/K4-encoder/train.txt
-  decontamination_log: runs/k4/decontamination.log
+  manifest: configs/k4/facts.txt
+  decontamination_log: configs/k4/decontamination.log
+  tasks_path: runs/k4/fixpoint.jsonl
   num_examples: 256
   family: reachability
 max_steps: 64

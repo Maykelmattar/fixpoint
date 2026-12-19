@@ -103,9 +103,23 @@ a clean smoke finish. Record any later failure even if step 1 completed.
 
 Start only after human PR approval and commit of both [encoder](preregistration/K4-encoder.md)
 and [LLM](preregistration/K4-llm.md) registrations. Use the approved checkout and record
-its revision. Run these checks before any pilot results.
+its revision. Supply a reviewed, training-only C corpus with analyzer settings and
+versions. Prepare two audit files in `K4_DATA` before checking the groups.
+
+- In `facts.txt`, list one repository-relative `facts.jsonl` path per line in frozen
+  order. Keep the project names in the paths. Each file needs its sibling `summary.json`.
+- In `decontamination.log`, record project exclusions and normalized-token MinHash
+  removals per [Phase 2](PLAN.md#phase-2-static-fact-data-at-scale). Exclude evaluation
+  projects, benchmark data and near duplicates. The local path and held-out target
+  checks cannot establish near-duplicate clearance.
+
+Both groups use the same files in `configs/k4/`. Replace the comment-only manifest
+with the reviewed list. The dashboard flags the missing log until you supply it.
+Do not substitute the tracked training sample or a glob over `out/`.
 
 ```bash
+export K4_DATA=/absolute/path/to/reviewed-inputs
+cp "${K4_DATA:?set K4_DATA}"/{facts.txt,decontamination.log} configs/k4/
 for group in K4-encoder K4-llm; do
     git log -1 --format='%cs %H' -- "docs/preregistration/$group.md"
     git cat-file -e "HEAD:docs/preregistration/$group.md"
@@ -114,34 +128,34 @@ done
 uv run python scripts/fairness/check_preregistration.py experiments/
 ```
 
-Expect `OK K4-encoder` and `OK K4-llm`. Supply a reviewed, training-only C corpus
-with analyzer settings and versions, one repo-relative `facts.jsonl` path per line
-in `facts.txt` in frozen order. Each file needs its sibling `summary.json` and the
-source files at the absolute paths recorded during extraction, readable by the host CLI.
-Use host extraction paths for this command. Exclude evaluation projects, benchmark
-data and near duplicates per [Phase 2](PLAN.md#phase-2-static-fact-data-at-scale). Supply the
-project exclusions and normalized-token MinHash removal log as `decontamination.log`.
-This checkout provides path and held-out target checks. Those checks cannot establish
-near-duplicate clearance. Do not substitute the tracked training sample or a glob over
-`out/`. The reviewed manifest and removal log are external inputs.
+Expect `OK K4-encoder` and `OK K4-llm`. Run preparation inside the extraction
+image so the CLI can open the absolute source paths recorded in the facts. For
+facts referencing `/oscs`, set `OSCS` to the same checkout used by `scripts/extract.sbatch`.
+Repeat any other source mounts from extraction at their original container paths.
 
 ```bash
-export K4_DATA=/absolute/path/to/reviewed-inputs
 mkdir runs/k4
-cp "${K4_DATA:?set K4_DATA}"/{facts.txt,decontamination.log} runs/k4/
-uv run python -m scripts.cluster.prepare_k4 | tee runs/k4/prepare.log
+oscs_bind=()
+if [[ -n ${OSCS:-} ]]; then oscs_bind=(-B "$OSCS:/oscs:ro" --env OSCS=/oscs); fi
+apptainer exec -B "$PWD:/fixpoint" "${oscs_bind[@]}" --pwd /fixpoint "$FIXPOINT_IMAGES/analyzers.sif" \
+    /opt/fixpoint/.venv/bin/python -m scripts.cluster.prepare_k4 | tee runs/k4/prepare.log
 cat runs/k4/fixpoint.balance.json
 wc -l runs/k4/{fixpoint,shuffled}.jsonl tasks/eval.jsonl
-sha256sum runs/k4/{facts.txt,decontamination.log,fixpoint.jsonl,shuffled.jsonl,fixpoint.balance.json} \
+sha256sum configs/k4/{facts.txt,decontamination.log} runs/k4/{fixpoint.jsonl,shuffled.jsonl,fixpoint.balance.json} \
     tasks/eval.jsonl > runs/k4/inputs.sha256
 ```
 
 The helper invokes `fixpoint tasks --balance 0.6` on the checked list with seed 42,
-50 tasks per target and family and a 300-line cutoff. It writes the shuffled control
-separately. Verify equal row counts, at least 40 training prompts, at least 128 retained
-reachability answers of each class for the encoder and 564 unchanged evaluation rows.
-Review dropped families. Freeze the same model snapshots, GPU type and input hashes
-across arms. Keep downstream train data exclusive to its own fine-tune.
+50 tasks per target and family and a 300-line cutoff. Before writing the shuffled
+control, it requires at least 40 prompts, 128 retained reachability answers of each
+class and a visible source line for every selected encoder example. Verify equal
+training row counts and 564 unchanged evaluation rows. Review dropped families.
+
+Commit the frozen `configs/k4/facts.txt` and reviewed `configs/k4/decontamination.log`
+together before training and before committing any results. Record that revision.
+Keep the facts, generated tasks and all of `runs/` out of Git. Freeze the same model
+snapshots, GPU type and input hashes across arms. Keep downstream train data exclusive
+to its own fine-tune.
 
 ## 5. K4 encoder
 

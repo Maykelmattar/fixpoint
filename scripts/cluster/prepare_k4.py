@@ -1,9 +1,11 @@
-"""Run from the root with uv run python -m scripts.cluster.prepare_k4."""
+"""Prepare both K4 pilots with the same source mounts used for extraction."""
 
 import json
+import os
 import random
 import subprocess
 from collections import defaultdict
+from importlib import import_module
 from pathlib import Path
 
 from scripts.fairness.check_group import Report, check_manifest, load_config, read_config
@@ -30,7 +32,7 @@ def training_files(manifest: Path) -> list[Path]:
     entries = (line.partition("#")[0].strip() for line in manifest.read_text().splitlines())
     files = [Path(entry) for entry in entries if entry]
     if not files or len(files) != len(set(files)):
-        raise SystemExit("Expected distinct training facts in runs/k4/facts.txt")
+        raise SystemExit(f"Expected distinct training facts in {manifest}")
     held_out = {json.loads(line)["target"].split("/")[0] for line in Path("tasks/eval.jsonl").read_text().splitlines()}
     for path in files:
         if path.name != "facts.jsonl":
@@ -44,17 +46,20 @@ def training_files(manifest: Path) -> list[Path]:
 
 def main() -> None:
     config, _ = load_config(Path("experiments/K4-llm/base.yaml"))
+    encoder = read_config(Path("experiments/K4-encoder/base.yaml"))
+    pool = encoder["data"]
     data = config["data"]
-    if not Path(data["decontamination_log"]).read_text().strip():
+    log = Path(data["decontamination_log"])
+    if not log.is_file() or not log.read_text().strip():
         raise SystemExit("Missing K4 decontamination record")
-    files = training_files(DATA / "facts.txt")
-    train = DATA / "fixpoint.jsonl"
+    files = training_files(Path(data["manifest"]))
+    train = Path(pool["tasks_path"])
     control = DATA / "shuffled.jsonl"
     if train.exists() or control.exists():
         raise SystemExit("Archive previous runs/k4 inputs before preparing a new dataset")
     subprocess.run(
         [
-            "fixpoint",
+            os.environ.get("FIXPOINT", "fixpoint"),
             "tasks",
             "--balance",
             str(data["balance"]),
@@ -75,6 +80,12 @@ def main() -> None:
     groups = orchestrator["batch_size"] // orchestrator["train"]["group_size"]
     if len(rows) < config["max_steps"] * groups:
         raise SystemExit("Too few balanced training prompts for K4 RL")
+    # Run the same seeded selection as both encoder arms before freezing the inputs.
+    pretrain = import_module("experiments.K4-encoder.pretrain")
+    try:
+        pretrain.examples(rows, pool["family"], pool["num_examples"], encoder["seed"])
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     with control.open("x") as stream:
         for row in shuffled(rows, data["seed"]):
             print(json.dumps(row), file=stream)
