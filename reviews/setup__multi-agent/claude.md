@@ -14,3 +14,10 @@ Findings, most severe first:
 6. note, `docs/plan_index.yaml`: checked against PLAN.md: M0-M7 gates (only where PLAN.md gives one), K1 done, K2/K5 partial, K3/K4 todo, RQ1-RQ10, E0-E24 with the core set "E0 to E9, E14, E16, E17, E22 to E24", published reproduction numbers, tolerance rule, M3 decision point. Values PLAN.md does not give are `null` with a note, not invented.
 
 Tests: all 14 acceptance tests present and not weakened, plus extra ones (parallel-branch registration, PR snapshot, decision point, protocol cutoff, stale narrative). `uv run pytest -q`: 44 passed, 6 skipped.
+
+## Final (round 4, verified on the diff)
+VERDICT: APPROVE
+Codex round-4 items 1 to 7 implemented as decided, each with a regression test (118 passed). Training sources in
+training/*.toml are now data-checked: rl.toml and local.toml show red "missing decontamination log", which is
+accurate until Phase 2 decontamination. Gemini approved round 3 (39d6d3f). Remaining human action: the
+`human-approved` label for configs/protected_data.yaml and configs/fairness_policy.yaml.
