@@ -13,7 +13,25 @@
       "command(find)",
       "command(wc)",
       "command(diff)",
-      "command(python3)"
+      "command(python3)",
+      "command(sed)",
+      "command(awk)",
+      "command(sort)",
+      "command(uniq)",
+      "command(cut)",
+      "command(tr)",
+      "command(nl)",
+      "command(pwd)",
+      "command(echo)",
+      "command(stat)",
+      "command(file)",
+      "command(tree)",
+      "command(du)",
+      "command(xargs)",
+      "command(test)",
+      "command(realpath)",
+      "command(dirname)",
+      "command(basename)"
     ]
   }
 }

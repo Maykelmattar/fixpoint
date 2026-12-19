@@ -497,6 +497,9 @@ high_risk_paths:
 - scripts/make_tasks.sh
 - '**/*decontaminat*'
 - configs/protected_data.yaml
+- configs/fairness_policy.yaml
+- tasks/train.jsonl
+- tasks/eval.jsonl
 - code-bench/benchmarks/**
 - code-bench/approach/**/scor*
 - code-bench/approach/environments/understanding/cruxeval/**

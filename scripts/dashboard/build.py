@@ -6,6 +6,7 @@ import importlib.util
 import json
 import math
 import os
+import posixpath
 import re
 import statistics
 import subprocess
@@ -80,22 +81,44 @@ def github(repo: Path, args: argparse.Namespace) -> dict:
         return {"error": "GitHub unavailable (gh failed)"}
 
 
-def prepare_pr(repo: Path, pr: dict) -> dict:
+def can_fetch(repo: Path, fixture: bool) -> bool:
+    """Fixtures may only fetch from a planted local origin."""
+    if not fixture:
+        return True
+    if "origin" not in git(repo, "remote").splitlines():
+        return False
+    return (repo / git(repo, "remote", "get-url", "origin")).is_dir()
+
+
+def base_ref(repo: Path, base: str, fetch: bool, fixture: bool) -> str | None:
+    remote = f"refs/remotes/origin/{base}"
+    local = f"refs/heads/{base}"
+    if exists(repo, remote):
+        return remote
+    if fetch and can_fetch(repo, fixture):
+        try:
+            git(repo, "fetch", "origin", f"+{local}:{remote}")
+            return remote
+        except subprocess.CalledProcessError:
+            pass
+    return local if exists(repo, local) else None
+
+
+def prepare_pr(repo: Path, pr: dict, fixture: bool = False) -> dict:
     head = pr["headRefName"]
     match = re.fullmatch(r"[^/]+/([\w.-]+)", head)
     spec = f"agent-tasks/{match[1]}.md" if match else None
     base = pr.get("baseRefName", "main")
-    ref = next((name for name in (f"refs/remotes/origin/{base}", f"refs/heads/{base}") if exists(repo, name)), "HEAD")
     paths = [file["path"] for file in pr.get("files", [])]
-    before = f"refs/remotes/origin/{base}"
+    plans = {path for path in paths if path.startswith("docs/preregistration/") and path.endswith(".md")}
+    ref = base_ref(repo, base, pr["state"] == "OPEN" and bool(plans), fixture)
+    before = ref
     if pr["state"] == "MERGED":
         merge = (pr.get("mergeCommit") or {}).get("oid")
         before = f"{merge}^1" if merge else None
-    existing = {
-        path
-        for path in paths
-        if path.startswith("docs/preregistration/") and before and exists(repo, f"{before}:{path}")
-    }
+    # An unrelated HEAD can help locate a task spec, but cannot establish that a plan is new.
+    history_unavailable = bool(plans) and not (before and exists(repo, f"{before}^{{commit}}"))
+    existing = {path for path in plans if history_unavailable or exists(repo, f"{before}:{path}")}
     labels = [label["name"] if isinstance(label, dict) else label for label in pr.get("labels", [])]
     return {
         **pr,
@@ -103,8 +126,9 @@ def prepare_pr(repo: Path, pr: dict) -> dict:
         "labels": labels,
         "paths": paths,
         "existing": existing,
+        "history_unavailable": history_unavailable,
         "spec": spec,
-        "has_spec": bool(spec and (spec in paths or exists(repo, f"{ref}:{spec}"))),
+        "has_spec": bool(spec and (spec in paths or exists(repo, f"{ref or 'HEAD'}:{spec}"))),
     }
 
 
@@ -154,18 +178,43 @@ def checked_path(root: Path, path: Path) -> Path:
     return path
 
 
+def normalized_name(name: str) -> str:
+    if not isinstance(name, str):
+        raise ValueError("Expected a path string")
+    return posixpath.normpath(name.replace("\\", "/"))
+
+
+def group_config(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    config = yaml.safe_load(path.read_text())
+    if not isinstance(config, dict):
+        raise ValueError(f"{path.parent.name}/group.yaml must be a mapping")
+    for key in ("arms", "seeds"):
+        if not isinstance(config.get(key, []), list):
+            raise ValueError(f"{path.parent.name}/group.yaml expects a list for {key}")
+    for arm in config.get("arms", []):
+        if not isinstance(arm, dict) or not isinstance(arm.get("name"), str):
+            raise ValueError(f"{path.parent.name}/group.yaml expects named arms")
+    return config
+
+
 def arm_config(root: Path, directory: Path, arm: dict) -> dict | None:
     if not arm.get("config"):
         return None
-    config = checked_path(root, directory / arm["config"])
+    config = checked_path(root, directory / normalized_name(arm["config"]))
     if not config.is_file():
         return None
     if LOAD_CONFIG is not None:
         try:
-            return LOAD_CONFIG(config)[0]  # includes resolved, as check_group.py sees the config
+            settings = LOAD_CONFIG(config)[0]  # includes resolved, as check_group.py sees the config
         except Exception:  # noqa: BLE001 - an unresolvable include is reported as a missing config
             return None
-    return tomllib.loads(config.read_text()) if config.suffix == ".toml" else read_yaml(config, {})
+    else:
+        settings = tomllib.loads(config.read_text()) if config.suffix == ".toml" else read_yaml(config, {})
+    if not isinstance(settings, dict) or any(not isinstance(settings.get(k, {}), dict) for k in ("data", "selection")):
+        raise ValueError(f"Expected mappings for {arm['config']} and its data and selection sections")
+    return settings
 
 
 def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -> dict:
@@ -173,7 +222,7 @@ def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -
     manifest = data.get("manifest")
     log = data.get("decontamination_log")
     entries = []
-    manifest_path = checked_path(root, root / manifest) if manifest else None
+    manifest_path = checked_path(root, root / normalized_name(manifest)) if manifest else None
     if manifest_path and manifest_path.is_file():
         lines = manifest_path.read_text().splitlines()
         entries = [entry for line in lines if (entry := line.partition("#")[0].strip())]
@@ -189,7 +238,8 @@ def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -
         "manifest": manifest,
         "missing": bool(manifest_path and not manifest_path.is_file()),
         "entries": entries,
-        "logged": bool(log and checked_path(root, root / log).is_file()),
+        "decontamination_log": log,
+        "logged": bool(log and checked_path(root, root / normalized_name(log)).is_file()),
         "metrics": dict(metrics),
         "complete": all(str(seed) in files for seed in seeds),
         "done": sum(str(seed) in files for seed in seeds),
@@ -201,7 +251,7 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
     for directory, date, violation in check_experiments(root / "experiments", repo, ref):
         path = directory / "group.yaml"
         errors = [violation] if violation else []
-        config = read_yaml(path, {})
+        config = group_config(path)
         files = defaultdict(dict)
         splits = set()
         for file in sorted((directory / "results").glob("*.json")):
@@ -243,13 +293,20 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
 
 def snapshot(repo: Path, ref: str, dest: Path) -> None:
     """Materialize the full input tree so unchanged arms are compared with changed ones."""
-    policy = "configs/protected_data.yaml"
+    policies = {"configs/protected_data.yaml", "configs/fairness_policy.yaml"}
 
-    def copy(path: str) -> Path:
+    # The group checker reads policies relative to its input tree.
+    for policy in policies:
+        if (repo / policy).is_file():
+            (dest / policy).parent.mkdir(parents=True, exist_ok=True)
+            (dest / policy).write_bytes((repo / policy).read_bytes())
+
+    def copy(path: str) -> None:
+        if path in policies:
+            return
         target = checked_path(dest, dest / path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(subprocess.check_output(["git", "-C", repo, "show", f"{ref}:{path}"]))
-        return target
 
     files = git(
         repo,
@@ -261,41 +318,38 @@ def snapshot(repo: Path, ref: str, dest: Path) -> None:
         "--",
         "experiments",
         "configs",
+        "training",
         "docs/preregistration",
         "pyproject.toml",
     )
     for path in filter(None, files.split("\0")):
-        if path != policy and path.endswith((".yaml", ".yml", ".toml", ".json", ".md")):
+        if path.endswith((".yaml", ".yml", ".toml", ".json", ".md")):
             copy(path)
     for group in dest.glob("experiments/*/group.yaml"):
-        for arm in read_yaml(group, {}).get("arms", []):
+        for arm in group_config(group).get("arms", []):
             config = arm_config(dest, group.parent, arm) or {}
             for key in ("manifest", "decontamination_log"):
                 name = config.get("data", {}).get(key)
-                if name and exists(repo, f"{ref}:{name}"):
+                if not name:
+                    continue
+                name = normalized_name(name)
+                if exists(repo, f"{ref}:{name}"):
                     copy(name)
-    # The group checker also reads the policy relative to its input tree.
-    if (repo / policy).is_file():
-        (dest / policy).parent.mkdir(parents=True, exist_ok=True)
-        (dest / policy).write_bytes((repo / policy).read_bytes())
 
 
 def pr_checks(
-    repo: Path, pr: dict, checker: Callable | None, fixture: bool, manifests: set[str]
+    repo: Path, pr: dict, checker: Callable | None, fixture: bool, data_paths: set[str]
 ) -> list[drift.DriftItem]:
     head = pr["headRefName"]
     if pr["state"] != "OPEN" or not any(
-        p.startswith(("experiments/", "configs/", "docs/preregistration/")) or p in manifests for p in pr["paths"]
+        p.startswith(("experiments/", "configs/", "training/", "docs/preregistration/")) or p in data_paths
+        for p in pr["paths"]
     ):
         return []
     try:
         number = int(pr["number"])
         ref = f"refs/remotes/origin/pr/{number}"
-        # Fixtures can use a planted local origin or a cached remote-tracking ref.
-        origin = (
-            git(repo, "remote", "get-url", "origin") if fixture and "origin" in git(repo, "remote").splitlines() else ""
-        )
-        if not fixture or (origin and (repo / origin).is_dir()):
+        if can_fetch(repo, fixture):
             git(repo, "fetch", "origin", f"+refs/pull/{number}/head:{ref}")
         commit = git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
         if commit != pr["headRefOid"]:
@@ -376,7 +430,7 @@ def people_and_events(repo: Path, tasks: list, prs: list) -> tuple[dict, list]:
                 }
             )
     for path in repo.glob("reviews/*/*.md"):
-        if path.name.endswith(".prompt.md"):
+        if path.name.endswith((".prompt.md", ".prev.md")):
             continue
         branch = path.parent.name.replace("__", "/")
         author = branch.partition("/")[0]
@@ -424,7 +478,8 @@ def collect(repo: Path, args: argparse.Namespace) -> dict:
     now = datetime.now(UTC).timestamp()
     plan = read_yaml(repo / "docs/plan_index.yaml", {})
     remote = github(repo, args)
-    prs = [prepare_pr(repo, pr) for pr in remote.get("prs", [])]
+    fixture = bool(args.github_json)
+    prs = [prepare_pr(repo, pr, fixture) for pr in remote.get("prs", [])]
     work = tasks(repo, prs, now, not args.no_write_status)
     checker = group_checker(repo)
     records = {r["target"]: r for r in read_yaml(repo / "docs/reproductions.yaml", [])}
@@ -440,11 +495,15 @@ def collect(repo: Path, args: argparse.Namespace) -> dict:
     }
     rules = [drift.results, drift.fairness, drift.data, drift.protocol, drift.reproduction, drift.scope, drift.schedule]
     items = [item for rule in rules for item in rule(state)]
-    manifests = {
-        os.path.normpath(arm["manifest"]) for group in state["groups"] for arm in group["arms"] if arm["manifest"]
+    data_paths = {
+        normalized_name(arm[key])
+        for group in state["groups"]
+        for arm in group["arms"]
+        for key in ("manifest", "decontamination_log")
+        if arm[key]
     }
     for pr in prs:
-        items.extend(pr_checks(repo, pr, checker, bool(args.github_json), manifests))
+        items.extend(pr_checks(repo, pr, checker, fixture, data_paths))
     items.sort(key=lambda i: ["red", "amber", "info"].index(i.severity))
     agents, events = people_and_events(repo, work, prs)
     milestone = next((m for m in plan.get("milestones", []) if m["id"] == plan["current_milestone"]), {})
