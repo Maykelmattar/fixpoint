@@ -1,34 +1,28 @@
-Reviewed: 1d20ca77532f5d5d50e2f97b8174cdda3f95e919
+Reviewed: 6a50fff981314f98beba0a8921d9816c1ee18cc6
 VERDICT: REQUEST_CHANGES
 
-No fairness, data-leakage, or benchmark-harness issues were found (this change adds the K2 execution tracer, validation script, decision doc, and tests without touching static-analyzer facts, `code-bench/`, or training configs). Three correctness/labeling bugs on realistic CodeNet inputs should be fixed before merge:
+- **major** — `src/fixpoint/_trace_gdb.py:104-106`
+  - **What is wrong:** `set_breakpoints()` skips *every* line-table entry on the opening-brace line of any multi-line function (`entry.line == gdb.find_pc_line(block.start).line != gdb.find_pc_line(block.end - 1).line`) as a heuristic to skip stack-protector prologue instructions. This drops real executable statements written on the same line as `{`, silently corrupting the execution trace (and creating an inconsistency with `branch_coverage`).
+  - **Concrete failure scenario:** On compact competitive-programming C code common in CodeNet, e.g.:
+    ```c
+    int max(int a, int b) { if (a > b) return a;
+        return b;
+    }
+    ```
+    or `int main(void) { int n; scanf("%d", &n);\n printf("%d\n", n);\n return 0;\n}`, `block.start` is on line 1 and `block.end - 1` is on line 3/4 (`!=`). Calling `max(5, 3)` executes line 1 and jumps straight to line 3 (`}`): `branch_coverage` records `{1: [1, 0]}`, yet line 1 (and its pre-line snapshot of `a`, `b`) is completely absent from `result.lines` / `result.values`. Downstream line-coverage / execution-estimation labels would falsely mark line 1 unexecuted.
+  - **Suggested fix:** Ask GDB for each function's post-prologue PC once (e.g., via `gdb.decode_line(f"'{symtab.filename}':{block.function.name}")[1][0].pc`, cached per `block.function`) and skip only `entry.pc < prologue_end` (replacing both the `entry.pc == block.start` and opening-brace-line checks). Add a test in `tests/test_tracer.py` with a statement/branch on the opening-brace line of a multi-line function (and ideally an array local in that function to exercise stack-protector prologue skipping).
 
-1. **major** — `src/fixpoint/_trace_gdb.py:15-19`
-   - **What is wrong:** `encode()` checks `hi - lo >= 64` only on the outermost array dimension and discards inner categories via `[encode(value[i])[0] ...]`, unconditionally labeling the outer array `"KNOWN"`. In addition, calling `str(value)` on large multi-dimensional arrays uses GDB's default `print elements = 200` *per dimension*, and recursing into `<= 64`-per-dimension multi-dimensional arrays has no total-element cap.
-   - **Concrete failure scenario:** A CodeNet rolling-array DP submission with `int dp[2][100]` passes the outer check (`2 <= 64`), encodes each inner row as `(str(row), "UNKNOWN")`, and returns `(["{...}", "{...}"], "KNOWN")` — mislabeling the TRACED category and violating `docs/decisions/2026-12-19-k2-tracer.md`. Similarly, `int dp[200][200]` formats up to 40,000 elements via `str(dp)` on every step, and `int a[64][64]` performs 4,096 GDB reads per step, causing trace bloat and wall-clock timeouts on routine CodeNet DP problems.
-   - **Suggested fix:** Check/propagate `"UNKNOWN"` whenever any element encodes as `"UNKNOWN"` (or cap total array elements, e.g., 64 total, before recursing), and set a tight GDB `print elements` limit (or return `None`) for `"UNKNOWN"` arrays so large 2D arrays cannot blow up per-step serialization. Add tests for a `> 64`-element 1D array and a 2D array such as `int a[2][65]`.
+- **minor** — `src/fixpoint/_trace_gdb.py:129-131`
+  - **What is wrong:** Computing call-stack `depth` by walking `frame.older()` to the bottom of the stack runs on every breakpoint hit (including merged intra-line stops), taking $O(\text{depth})$ GDB Python unwinds per stop. Also, recursive calls (the behavior `depth` guards) are not covered by `tests/test_tracer.py`.
+  - **Concrete failure scenario:** A CodeNet DFS or recursive DP submission with recursion depth ~500–2,000 hitting several thousand breakpoints performs millions of `frame.older()` calls and can hit the 10 s wall-clock timeout well before the 10,000-step cap.
+  - **Suggested fix:** Compare frame stack/base address (or only distinguish frames when `(frame.name(), location.line)` matches `previous`) if deep recursion shows up as timeouts in K2 validation, and add a small recursive-function test to `tests/test_tracer.py`.
 
-2. **major** — `src/fixpoint/_trace_gdb.py:52-55`
-   - **What is wrong:** `record()` calls `seen.add(name)` before the `if not symbol.is_argument and symbol.line >= line: continue` filter. When an inner lexical block declares a shadowing variable on a later line, the inner symbol is skipped *and* prevents the live outer variable of the same name from being recorded.
-   - **Concrete failure scenario:** In `int x = 1; { int y = x; int x = 2; return x + y; }`, at the `int y = x;` line both `y` and inner `x` belong to the inner block; inner `x` is skipped (`symbol.line > line`), yet `"x"` is already in `seen`, so outer `x = 1` is silently dropped from the snapshot on the line that reads it.
-   - **Suggested fix:** Move `seen.add(name)` to after `if not symbol.is_argument and symbol.line >= line: continue`, and add a test covering a use of an outer variable before a same-block shadowing declaration.
+- **minor** — `src/fixpoint/_trace_gdb.py:97-107`
+  - **What is wrong:** `set_breakpoints()` does not filter `entry.line <= 0` (DWARF line-0 compiler-generated entries).
+  - **Concrete failure scenario:** If GCC emits a line-0 entry inside a function block (e.g., for instrumentation/cleanup), `record()` would log line `0` into `result.lines`.
+  - **Suggested fix:** Add `if entry.line <= 0: continue` in the `linetable()` loop.
 
-3. **major** — `src/fixpoint/tracer.py:100-102`
-   - **What is wrong:** Output comparison strips only one trailing `\r\n` (`removesuffix("\n").removesuffix("\r")`), leaving internal `\r\n` untouched.
-   - **Concrete failure scenario:** Multi-line `sample_output` strings in CodeNet / TRACED's `all_input_output.json` commonly contain `\r\n` line endings (e.g., `"1\r\n2\r\n"`), while Linux C binaries emit `"1\n2\n"`. Comparing `"1\n2"` to `"1\r\n2"` falsely marks accepted submissions as `output_mismatch`, lowering the validation pass rate and dropping valid traces.
-   - **Suggested fix:** Normalize `\r\n` to `\n` before stripping one trailing newline: `result.stdout.replace("\r\n", "\n").removesuffix("\n") == expected.replace("\r\n", "\n").removesuffix("\n")`, and add a test with a multi-line CRLF `expected` value.
-
-4. **minor** — `src/fixpoint/tracer.py:60-62`
-   - **What is wrong:** `os.killpg(proc.pid, signal.SIGKILL)` is not guarded against `ProcessLookupError`.
-   - **Concrete failure scenario:** If a subprocess exits right as `communicate()` times out, `ProcessLookupError` escapes `trace()` instead of returning `status="timeout"`.
-   - **Suggested fix:** Wrap `os.killpg(...)` in `try ... except ProcessLookupError: pass`.
-
-5. **minor** — `src/fixpoint/_trace_gdb.py:101-106`
-   - **What is wrong:** Consecutive-stop merging uses `key = (frame.name(), location.line)` without distinguishing stack frames.
-   - **Concrete failure scenario:** If a recursive function returns to a higher PC on the same source line as the recursive call, `previous == key` and `frame.pc() > last_pc` merges the caller frame's continuation with the callee frame.
-   - **Suggested fix:** Include a frame identifier such as `int(gdb.parse_and_eval("$sp"))` in `key`.
-
-6. **minor** — `tests/test_tracer.py:93-104` and `tests/test_tracer.py:135-136`
-   - **What is wrong:** Signal-terminated runs (`_trace_gdb.py:84-86`, `tracer.py:125-127`) are untested, and `test_codenet_style_missing_includes_compile` duplicates the module-level `pytestmark` `gdb` skip guard from line 15.
-   - **Concrete failure scenario:** A regression in GDB `SignalEvent` handling or negative signal `exit_code` reporting would not fail `pytest`.
-   - **Suggested fix:** Add a crash test (e.g., `SIGSEGV` or `SIGFPE`) checking `status == "runtime_error"` and negative `exit_code`, and remove the redundant skip check at lines 135-136.
+- **minor** — `docs/decisions/2026-12-19-k2-tracer.md:31-32`
+  - **What is wrong:** Line 32 ("Larger arrays use GDB's display and `UNKNOWN`.") is a stale sentence that contradicts line 31 ("other arrays are `UNKNOWN`, with a preview of their first 64 elements in row-major order"), since `encode()` formats all `UNKNOWN` arrays with `preview()` rather than GDB's `str(value)`.
+  - **Concrete failure scenario:** Misleads a reader comparing the decision log against `_trace_gdb.py`'s output format.
+  - **Suggested fix:** Remove the redundant sentence on line 32.

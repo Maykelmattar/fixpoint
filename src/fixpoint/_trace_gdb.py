@@ -94,16 +94,24 @@ def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value]) -> None:
 def set_breakpoints() -> None:
     # Break only at this translation unit's line entries. This also catches
     # callbacks from libraries without stepping through library implementations.
+    arch = gdb.selected_inferior().architecture()
+    body: dict[str, int] = {}  # function -> first PC after its prologue, as for "break function"
     for entry in gdb.lookup_global_symbol("main").symtab.linetable():
         block = gdb.block_for_pc(entry.pc)
-        if not block or block.is_static or block.is_global:
+        if entry.line <= 0 or not block or block.is_static or block.is_global:
             continue
-        if block.function:
-            if entry.pc == block.start:
-                continue  # Registers and stack frame are not set up yet.
-            # Stack protector initialization can repeat the opening brace.
-            if entry.line == gdb.find_pc_line(block.start).line != gdb.find_pc_line(block.end - 1).line:
-                continue
+        function = block
+        while not function.function:
+            function = function.superblock
+        name = function.function.name
+        if name not in body:
+            probe = gdb.Breakpoint(name, internal=True)
+            body[name] = probe.locations[0].address
+            probe.delete()
+        if entry.pc < body[name]:
+            continue  # Registers and stack frame are not set up yet.
+        if "%fs:0x28" in arch.disassemble(entry.pc)[0]["asm"]:
+            continue  # x86-64 stack-protector setup, which GCC attributes to the opening brace.
         gdb.Breakpoint(f"*{entry.pc}", internal=True)
 
 
@@ -125,12 +133,9 @@ def live(limit: int) -> None:
         frame = gdb.newest_frame()
         location = frame.find_sal()
         # GCC may map several increasing PCs to one source line. A backward
-        # edge to the same line starts another loop iteration. The stack depth
+        # edge to the same line starts another loop iteration. The frame pointer
         # separates a recursive callee from its caller on the same line.
-        depth, older = 0, frame
-        while older:
-            depth, older = depth + 1, older.older()
-        key = (frame.name(), location.line, depth)
+        key = (frame.name(), location.line, int(frame.read_register("fp")))
         if previous != key or frame.pc() <= last_pc:
             if count == limit:
                 Path("limit").touch()

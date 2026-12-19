@@ -193,3 +193,28 @@ def test_codenet_style_missing_includes_compile() -> None:
     assert result.status == "traced_ok", result.error
     assert result.lines == [3, 4, 5, 8, 9]  # "int x;" has no code
     assert result.matched is True
+
+
+def test_statements_on_the_opening_brace_line(tmp_path: Path) -> None:
+    source = tmp_path / "brace.c"
+    source.write_text(
+        "int max(int a, int b) { if (a > b) return a;\n    return b;\n}\n"
+        "int main(void) { int n = max(5, 3);\n    return n - 5;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    assert result.lines == [4, 1, 3, 5, 6]
+    assert result.functions == ["main", "max", "max", "main", "main"]
+    assert result.values[1] == {"a": 5, "b": 3}  # arguments are stored before the first stop
+
+
+def test_recursion_on_one_line_keeps_each_frame(tmp_path: Path) -> None:
+    source = tmp_path / "rec.c"
+    source.write_text(
+        "int fact(int n) {\n    if (n <= 1) return 1;\n    return n * fact(n - 1);\n}\n"
+        "int main(void) {\n    return fact(3) - 6;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    assert result.lines == [6, 2, 3, 2, 3, 2, 4, 4, 4, 7]
+    assert [step.get("n") for step in result.values[6:9]] == [1, 2, 3]
