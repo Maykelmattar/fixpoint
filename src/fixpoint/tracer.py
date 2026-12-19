@@ -21,7 +21,12 @@ GDB = ["gdb", "-nx", "-batch", "-iex", "set debuginfod enabled off", "./program"
 
 @dataclass
 class Trace:
-    """Parallel arrays hold pre-line snapshots. Branch counts follow gcov edge order per line."""
+    """Parallel arrays hold pre-line snapshots. Branch counts follow gcov edge order per line.
+
+    Status "truncated": the run reached max_steps, so the arrays hold its first max_steps steps. It has no exit code,
+    partial stdout, no output check and no branch coverage, and a line missing from it may still run later.
+    Other failed statuses may hold partial steps for diagnostics only: select traces by status, not by lines.
+    """
 
     status: str = "runtime_error"
     lines: list[int] = field(default_factory=list)
@@ -93,8 +98,8 @@ def _collect(work: Path, result: Trace, expected: str | None) -> None:
                 result.values.append(values)
                 result.categories.append(categories)
     if (work / "limit").exists():
-        result.status, result.error, result.exit_code = "timeout", "step limit", None
-    if result.status == "timeout" or result.error:
+        result.status, result.error, result.exit_code = "truncated", "step limit", None
+    if result.status in ("timeout", "truncated") or result.error:
         return
     if result.exit_code != 0 or not result.lines:
         result.error = f"exit code {result.exit_code}" if result.exit_code else "no source lines recorded"
@@ -150,7 +155,7 @@ def main() -> None:
     parser.add_argument("source", type=Path)
     parser.add_argument("--stdin", help="literal input (default reads standard input)")
     parser.add_argument("--expected", help="literal expected output")
-    parser.add_argument("--timeout", type=float, default=10)
+    parser.add_argument("--timeout", type=float, default=60)  # long enough that the step cap, not speed, ends runs
     parser.add_argument("--max-steps", type=int, default=10000)
     args = parser.parse_args()
     stdin = sys.stdin.read() if args.stdin is None else args.stdin

@@ -116,7 +116,9 @@ def test_validate(tmp_path: Path) -> None:
     ]
     summary = json.loads(subprocess.check_output(args, cwd=tmp_path))
     assert summary == json.loads((tmp_path / "runs/k2/summary.json").read_text())
-    assert summary["counts"] == dict(traced_ok=1, compile_fail=0, timeout=0, runtime_error=0, output_mismatch=0)
+    assert summary["counts"] == dict(
+        traced_ok=1, compile_fail=0, truncated=0, timeout=0, runtime_error=0, output_mismatch=0
+    )
     assert summary["runs"][0]["submission_id"] == "s000000003"
 
 
@@ -128,9 +130,10 @@ def test_failures(tmp_path: Path) -> None:
     result = trace(source, "", 10, expected="")
     assert result.exit_code == 17 and result.status == "runtime_error"
     assert trace(source, "", 0).status == "timeout"
-    result = trace(FIXTURES / "loop.c", "", 10, max_steps=3)
-    assert result.status == "timeout"
-    assert result.lines == [2, 3, 4]
+    result = trace(FIXTURES / "loop.c", "", 10, expected="", max_steps=3)
+    assert result.status == "truncated" and result.error == "step limit"
+    assert result.lines == [2, 3, 4] and len(result.values) == 3
+    assert result.exit_code is None and result.matched is None and result.branch_coverage == {}
 
 
 def test_signal_exit(tmp_path: Path) -> None:

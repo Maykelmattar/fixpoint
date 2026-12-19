@@ -82,7 +82,9 @@ the first execution.
 The runner predicts both `primevul_test.jsonl` and `primevul_test_paired.jsonl`. The paired test is
 sliced with `PAIRS=N` in file order and records `selected_pairs.json`.
 `scripts/fetch_data.sh primevul` downloads the four JSONL files the runner needs from the original release
-(458 MB; sizes pinned) and writes the `SMOKE=1` subset to `data/primevul/smoke`.
+(458 MB; sizes and SHA-256 pinned) and writes the `SMOKE=1` subset to `data/primevul/smoke`.
+Checked on the downloaded release (2026-12-19): 184,427 / 25,430 / 25,911 train / valid / test rows, and the
+paired test is 564 consecutive (vulnerable, patched) pairs, each sharing a commit_id, as the runner assumes.
 
 ### Verified locally
 
