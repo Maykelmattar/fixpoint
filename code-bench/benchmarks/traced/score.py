@@ -56,6 +56,7 @@ def score_vul(task: str, data: Path, run: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--task", choices=["poj104", *VUL_DIRS], required=True)
+    parser.add_argument("--name", help="Task name to record in score.json (defaults to --task)")
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--run", type=Path, required=True)
     args = parser.parse_args()
@@ -63,7 +64,7 @@ def main() -> None:
         scores = score_clone(args.data, args.run)
     else:
         scores = score_vul(args.task, args.data, args.run)
-    print(json.dumps({"task": args.task, "run": str(args.run), **scores}, indent=2))
+    print(json.dumps({"task": args.name or args.task, "run": str(args.run), **scores}, indent=2))
 
 
 if __name__ == "__main__":
