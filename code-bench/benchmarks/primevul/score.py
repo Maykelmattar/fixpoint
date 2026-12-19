@@ -1,4 +1,5 @@
 """Score PrimeVul test predictions using the authors' metrics."""
+from __future__ import annotations
 
 import argparse
 import json
@@ -10,7 +11,7 @@ def pairwise_metrics(rows: list[dict]) -> dict[str, float]:
     counts = {key: 0 for key in ("P-C", "P-V", "P-B", "P-R")}
     for pair_index in range(len(rows) // 2):
         first, second = rows[2 * pair_index:2 * pair_index + 2]
-        vulnerable, patched = (int(first["pred"]), int(second["pred"])) if int(first["label"]) == 1 else (
+        vulnerable, patched = (int(first["pred"]), int(second["pred"])) if int(first["target"]) == 1 else (
             int(second["pred"]), int(first["pred"]))
         if (vulnerable, patched) == (1, 0):
             key = "P-C"
@@ -32,22 +33,24 @@ def select_pairs(rows: list[dict], count: int | None) -> tuple[list[dict], list[
     pair_count = len(rows) // 2
     for index in range(pair_count):
         first, second = rows[2 * index:2 * index + 2]
-        labels = {int(first["label"]), int(second["label"])}
+        labels = {int(first["target"]), int(second["target"])}
         if labels != {0, 1}:
             raise ValueError(f"Invalid pair at row index {2 * index}: labels must be {{1, 0}}")
         if first.get("commit_id") != second.get("commit_id"):
             raise ValueError(f"Invalid pair at row index {2 * index}: commit_id values differ")
-    selected_count = pair_count if count is None else min(count, pair_count)
+    if count is not None and count > pair_count:
+        raise ValueError(f"Requested {count} pairs, but only {pair_count} exist")
+    selected_count = pair_count if count is None else count
     selected = rows[:2 * selected_count]
     indices = []
     for index in range(selected_count):
         first = rows[2 * index]
-        indices.append(first.get("idx", 2 * index))
+        indices.append([first.get("idx", 2 * index), rows[2 * index + 1].get("idx", 2 * index + 1)])
     return selected, indices
 
 
 def score_rows(rows: list[dict]) -> dict:
-    y = [int(r["label"]) for r in rows]
+    y = [int(r["target"]) for r in rows]
     pred = [int(r["pred"]) for r in rows]
     tp = sum(a == b == 1 for a, b in zip(y, pred))
     tn = sum(a == b == 0 for a, b in zip(y, pred))
@@ -57,7 +60,7 @@ def score_rows(rows: list[dict]) -> dict:
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     # VD-S is the minimum FNR at an operating point whose FPR is at most 0.5%.
-    ranked = sorted(((float(r["score"]), int(r["label"])) for r in rows), reverse=True)
+    ranked = sorted(((float(r["score"]), int(r["target"])) for r in rows), reverse=True)
     vds = 1.0
     tps = fps = 0
     i = 0

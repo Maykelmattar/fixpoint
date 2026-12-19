@@ -388,13 +388,6 @@ reproduction_targets:
   published: null
   source: PLAN.md Phase 1
   note: TRACED tables referenced. Regenerate or drop.
-- id: unixcoder-size-models-primevul
-  benchmark: PrimeVul
-  model: UniXcoder-size models
-  metric: Pairwise accuracy, F1, VD-S
-  published: null
-  source: PLAN.md Phase 1
-  note: Use the authors’ release. Values unspecified.
 - id: semcoder-cruxeval-i
   benchmark: CRUXEval-I
   model: SemCoder

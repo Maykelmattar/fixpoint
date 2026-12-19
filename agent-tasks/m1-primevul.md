@@ -19,21 +19,21 @@ pairwise accuracy on the first 100 complete vulnerable/patched pairs of the offi
 # Work
 Add code-bench/benchmarks/primevul/, following code-bench/benchmarks/traced/ (same env, SEED, SMOKE, DEVICE, PYTHON,
 KEEP_MODEL conventions):
-- `run.sh <split> <model> [output_dir]`: fine-tune an encoder (traced | unixcoder | codebert | graphcodebert | HF id or
+- `run.sh <model> [output_dir]` (it predicts both the test and the paired test split): fine-tune an encoder (traced | unixcoder | codebert | graphcodebert | HF id or
   local path) for binary vulnerability detection on PrimeVul's train split, select on its validation split, and test.
   Use the hyperparameters the PrimeVul paper or release states for its encoder baselines. Record each one's source in
   code-bench/README.md with the reason for any deviation.
 - `score.py`: the authors' metrics, matching their evaluation code: accuracy, precision, recall, F1, VD-S (FNR at
   FPR <= 0.5%) on the test split, and the pairwise metrics P-C, P-V, P-B, P-R on the paired test split. Write
   score.json in the same shape as traced/score.py, so scripts/power/collect.py can read it.
-- `--pairs N` (or PAIRS=N): score only the first N complete pairs of the paired test split, ordered by first occurrence
-  in release order, keeping both members together. Write the selected pair IDs to the output dir.
+- `--pairs N` (or PAIRS=N): score only the first N pairs of the paired test split in file order. Pairs are consecutive
+  rows with labels {1, 0} and the same commit_id; any other row raises (orchestrator decision: a wrong assumption
+  about the file must fail loudly). Write both members' IDs to the output dir.
 - Data: extend code-bench/scripts/fetch_data.sh with a PrimeVul step, but do not download anything yourself. You have
   no network; the orchestrator gets the human's approval and runs it. Pin the release by file name and checksum
   placeholders that the fetch step verifies.
-- Record the paper's reported numbers for its UniXcoder-size baselines in docs/reproductions.yaml, as targets with no
-  seeds yet and explanation null, with a `source:` key quoting the table and section (not a YAML comment:
-  scripts/power/collect.py --reproductions rewrites the file and drops comments).
+- The paper's UniXcoder numbers are reproduction targets in docs/plan_index.yaml (orchestrator decision: seedless rows
+  stay out of docs/reproductions.yaml).
 
 # Acceptance
 - tests/test_primevul.py, CPU only, on a small synthetic fixture:

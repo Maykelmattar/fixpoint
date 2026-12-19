@@ -4,7 +4,7 @@ set -euo pipefail
 model=${1:?model: traced | unixcoder | codebert | graphcodebert | HF id or path}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 seed=${SEED:-123456}
-python=${PYTHON:-$(conda run -n primevul which python)}
+python=${PYTHON:-$(conda run -n traced which python)}
 data=$root/data/primevul
 [[ ${SMOKE:-0} == 1 ]] && data=$root/data/primevul/smoke
 [[ ${DEVICE:-cuda} == cpu ]] && export CUDA_VISIBLE_DEVICES=""
@@ -19,6 +19,8 @@ name=$(basename "$model")
 suffix=$([[ ${SMOKE:-0} == 1 ]] && echo -smoke || true)
 out=${2:-$root/runs/primevul/$name-seed$seed$suffix}
 mkdir -p "$out"
-"$python" "$root/benchmarks/primevul/train.py" --model "$model_path" --data "$data" --out "$out" --seed "$seed"
+epochs=10
+[[ ${SMOKE:-0} == 1 ]] && epochs=1
+"$python" "$root/benchmarks/primevul/train.py" --model "$model_path" --data "$data" --out "$out" --seed "$seed" --epochs "$epochs"
 "$python" -I "$root/benchmarks/primevul/score.py" --predictions-test "$out/predictions_test.jsonl" --predictions-paired "$out/predictions_paired.jsonl" --run "$out" ${PAIRS:+--pairs "$PAIRS"} | tee "$out/score.json"
 [[ ${KEEP_MODEL:-0} == 1 ]] || rm -rf "$out/model"

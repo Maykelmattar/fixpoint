@@ -70,9 +70,15 @@ train batch 64 and eval batch 128 (README: `per_gpu_train_batch_size` and
 `per_gpu_eval_batch_size`), learning rate 2e-5 (README: `learning_rate`), 1,000 warmup steps
 (README: `warmup_steps`), max gradient norm 1.0 (README: `max_grad_norm`), and AdamW epsilon 1e-8
 (README: `adam_epsilon`). The default seed is 123456 (README: `seed`). Validation F1 selects the checkpoint.
-The local
-implementation substitutes a compact Transformers trainer for the authors' Python 3.8 trainer, whose
-training interface is not pinned in this checkout; model/tokenizer and learning recipe stay the same.
+The implementation uses the same AdamW epsilon, zero weight decay, bias/LayerNorm no-decay groups,
+and linear warmup/decay scheduler as `os_expr/run_ft.py`; warmup is capped at total steps for short
+runs. As in the authors' roberta setup (`config.num_labels = 1`, `model.py`), the head is one logit with a sigmoid,
+trained with their binary cross-entropy (eps 1e-10); a function is predicted vulnerable when its probability
+exceeds 0.5. The checkpoint with the best validation F1 is kept, evaluated every 1,000 global steps and at each
+epoch end (`--evaluate_during_training`, `logging_steps` 1000). Deviations: a compact Transformers loop instead
+of the authors' trainer, and the first evaluation is saved even when its F1 is 0 (the authors then fall back to
+another checkpoint). Not tested end to end here: this machine has no torch; the K4 smoke run on the cluster is
+the first execution.
 The runner predicts both `primevul_test.jsonl` and `primevul_test_paired.jsonl`. The paired test is
 sliced with `PAIRS=N` in file order and records `selected_pairs.json`.
 The release archive is `data/raw/primevul/primevul.zip`; fetch_data.sh refuses to unpack until its

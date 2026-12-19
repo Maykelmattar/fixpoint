@@ -23,15 +23,21 @@ def record(run: Path, model: str, seed: int) -> None:
     score = json.loads((run / "score.json").read_text())
     task = score["task"]
     _, metric = TASKS[task]
-    result = {
-        "target": f"{model}-{task}",
-        "seeds": {seed: 100 * score[metric]},
+    entries = [(f"{model}-{task}", score[metric])]
+    if task == "primevul":
+        entries = [(f"{model}-primevul-f1", score["F1"]),
+                   (f"{model}-primevul-pc", score["paired"]["P-C"])]
+    for target, metric_value in entries:
+        result = {
+        "target": target,
+        "seeds": {seed: 100 * metric_value},
         "explanation": None,
         "used_in_results": False,
-    }
-    if "n_test" in score:
-        result["n_test"] = score["n_test"]
-    (run / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        }
+        if "n_test" in score:
+            result["n_test"] = score["n_test"]
+        (run / f"result-{target}.json" if task == "primevul" else run / "result.json").write_text(
+            json.dumps(result, indent=2) + "\n")
 
 
 def collect(records: list[dict]) -> list[dict]:
