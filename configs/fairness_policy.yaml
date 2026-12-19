@@ -34,6 +34,7 @@ budget_segments:
   - lr
   - learning_rate
   - optimizer
+  - optim  # training/rl.toml uses [trainer.optim]
   - scheduler
   - warmup
   - warmup_ratio

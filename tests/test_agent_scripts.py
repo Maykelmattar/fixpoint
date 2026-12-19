@@ -37,6 +37,11 @@ def test_ci_test_job_has_full_history() -> None:
         ("tests/fixtures/data/x.json", True),
         ("docs/outputs/x.json", True),
         ("data/x.json", False),
+        ("src/fixpoint/tokenizer.py", True),
+        ("docs/decisions/2026-12-20-token-budget.md", True),
+        ("configs/hf_token.txt", False),
+        ("keys/api-token", False),
+        ("deploy/github.token", False),
     ],
 )
 def test_guard_staged(repo: Path, path: str, allowed: bool) -> None:

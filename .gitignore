@@ -12,3 +12,4 @@ runs/*
 reviews/**/*.log
 reviews/**/*.prompt.md
 reviews/**/diff.patch
+reviews/**/*.prev.md

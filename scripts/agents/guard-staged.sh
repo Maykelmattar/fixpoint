@@ -2,7 +2,7 @@
 # Refuse staged data, outputs, weights, secrets and files over 2 MB (AGENTS.md "Never").
 # Run inside the worktree after `git add -A`. On refusal, unstages everything and exits 1.
 set -euo pipefail
-restricted='\.(pt|pth|bin|safetensors|ckpt|onnx|gguf|parquet|arrow|npy|npz|h5)$|(^|/)\.env|secret|credential|token'
+restricted='\.(pt|pth|bin|safetensors|ckpt|onnx|gguf|parquet|arrow|npy|npz|h5)$|(^|/)\.env|secret|credential|(^|[/_.-])(auth|api|access|bearer|gh|hf|oauth|refresh)[_-]?tokens?([/_.-]|$)|\.token$'
 directories='(^|/)(data|out|outputs|runs|checkpoints?)/'
 bad=()
 while IFS= read -r -d '' path; do

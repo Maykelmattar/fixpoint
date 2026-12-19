@@ -681,3 +681,18 @@ def test_trailing_globstar_matches_bare_directory() -> None:
     assert matches("data/nginx", "**/nginx*/**")
     assert matches("targets/oscs/khash/a.c", "**/khash/**")
     assert not matches("targets/oscs/khash_other/main.c", "**/khash/**")
+
+
+
+@pytest.mark.parametrize("payload", ["null", "[]", '{"metrics": null}', '{"split": {}}'])
+def test_malformed_result_does_not_hide_next_pr(repo: Path, payload: str) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "switch", "-qc", "codex/bad")
+    group(repo)
+    path = "experiments/E2/results/control-seed42.json"
+    write(repo, path, payload)
+    bad = finish_pr(repo, path, head="codex/bad")
+    git(repo, "update-ref", "refs/pull/2/head", bad["headRefOid"])
+    bad.update(number=2, url="https://example.org/pr/2")
+    dashboard = build(repo, bad)
+    assert fires(dashboard, "availability", "amber")["link"] == bad["url"]

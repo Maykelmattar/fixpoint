@@ -256,6 +256,12 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
         splits = set()
         for file in sorted((directory / "results").glob("*.json")):
             result = json.loads(file.read_text())
+            if (
+                not isinstance(result, dict)
+                or not isinstance(result.get("metrics", {}), dict)
+                or not isinstance(result.get("split"), (str, type(None)))
+            ):
+                raise ValueError(f"malformed result {file.name}")
             splits.add(result.get("split"))
             arm_name, marker, seed = file.stem.rpartition("-seed")
             if marker:
