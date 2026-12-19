@@ -1,0 +1,8 @@
+Reviewed: 0ac9cd9cc9e0ca41aaecf6bcadb25374af4f0181
+VERDICT: APPROVE
+
+No blockers or majors found. Two minor notes:
+
+- **minor**, [docs/cluster.md](file:///tmp/tmp.Ltk21YrTwf/docs/cluster.md#L174) (and [docs/cluster.md](file:///tmp/tmp.Ltk21YrTwf/docs/cluster.md#L13)): The `srun` command for K4 encoder pretraining and fine-tuning omits `--cpus-per-task` and `--mem`, unlike the `.sbatch` scripts, and step 1's offline Hugging Face cache list mentions `Qwen3-0.6B` and `Qwen3-1.7B` but not `microsoft/unixcoder-base-nine`. **Failure scenario:** On a Slurm cluster with a small default memory-per-CPU limit or compute nodes without internet access, the `srun` step can OOM when loading UniXcoder/ReVeal or fail trying to download `microsoft/unixcoder-base-nine`. **Suggested fix:** Add `--cpus-per-task=8 --mem=32G` (or site-appropriate defaults) to `gpu=(srun ...)` and mention `microsoft/unixcoder-base-nine` in step 1's cache prerequisite.
+
+- **minor**, [scripts/cluster/prepare_k4.py](file:///tmp/tmp.Ltk21YrTwf/scripts/cluster/prepare_k4.py#L36-L43): `training_files()` does not verify that each `facts.jsonl` has its sibling `summary.json`, even though [docs/cluster.md](file:///tmp/tmp.Ltk21YrTwf/docs/cluster.md#L109) requires it. **Failure scenario:** If a manifest lists a target whose entry point is not `main` without its sibling `summary.json`, `fixpoint tasks` silently falls back to `entry = "main"` ([src/fixpoint/tasks.py](file:///tmp/tmp.Ltk21YrTwf/src/fixpoint/tasks.py#L295-L297)), putting the wrong entry point in generated prompts. **Suggested fix:** Add `if not path.with_name("summary.json").is_file(): raise SystemExit(...)` inside the `for path in files:` loop in `training_files()`.

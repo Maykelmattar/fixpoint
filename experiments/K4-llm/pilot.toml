@@ -1,0 +1,25 @@
+# Overlay for training/rl.toml. Apply the arm TOML last.
+max_steps = 10
+seq_len = 8192
+output_dir = "/fixpoint/runs/K4-llm"
+dashboard = false
+model.name = "Qwen/Qwen3-1.7B"
+deployment.gpus_per_node = 2
+
+[orchestrator]
+batch_size = 16
+
+[orchestrator.train]
+group_size = 4
+select.shuffle = true
+select.seed = 42
+sampling.temperature = 1.0
+sampling.top_p = 1.0
+sampling.max_completion_tokens = 1024
+
+[orchestrator.eval]
+interval = 10
+group_size = 1
+sampling.temperature = 0.0
+sampling.top_p = 1.0
+sampling.max_completion_tokens = 1024

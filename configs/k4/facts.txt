@@ -1,0 +1,2 @@
+# Replace with the reviewed K4 training manifest before preparation (docs/cluster.md, step 4).
+# List one repository-relative facts.jsonl path per line in frozen order.

@@ -1,0 +1,8 @@
+run.name = "shuffled"
+
+[[orchestrator.train.source]]
+name = "static-facts"
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "/fixpoint/runs/k4/shuffled.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"

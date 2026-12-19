@@ -1,0 +1,7 @@
+include: [../../training/rl.toml, pilot.toml]
+selection: {split: static-facts-eval, checkpoint: final}
+data:
+  manifest: configs/k4/facts.txt
+  decontamination_log: configs/k4/decontamination.log
+  balance: 0.6
+  seed: 42

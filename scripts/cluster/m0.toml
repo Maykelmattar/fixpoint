@@ -1,0 +1,12 @@
+# Last overlay after training/rl.toml and training/smoke.toml.
+deployment.gpus_per_node = 2
+dashboard = false
+run.name = "clamp"
+orchestrator.eval.select.limit = 16
+
+[[orchestrator.train.source]]
+name = "static-facts"
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "/fixpoint/runs/m0/train.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"

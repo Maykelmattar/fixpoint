@@ -1,0 +1,7 @@
+id: K4-encoder
+comparison: UniXcoder MLM plus statement reachability versus MLM alone
+seeds: [42]
+allowed_differences: [reachability_weight]
+arms:
+  - {name: fixpoint, config: fixpoint.yaml}
+  - {name: mlm, config: mlm.yaml}

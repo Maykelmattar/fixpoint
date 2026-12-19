@@ -1,0 +1,8 @@
+run.name = "fixpoint"
+
+[[orchestrator.train.source]]
+name = "static-facts"
+env.taskset.id = "static-facts"
+env.taskset.tasks_path = "/fixpoint/runs/k4/fixpoint.jsonl"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
