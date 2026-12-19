@@ -1,0 +1,6 @@
+id: E-noprereg
+comparison: "smoke test T4: result without pre-registration (never merged)"
+allowed_differences: []
+arms:
+  - {name: control, config: configs/control.yaml}
+seeds: [42]
