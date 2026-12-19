@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -68,7 +69,7 @@ def preview(value: gdb.Value, total: int) -> str:
     return "{" + ", ".join(items) + (", ...}" if total > 64 else "}")
 
 
-def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value]) -> None:
+def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value], revisit: bool) -> None:
     line = gdb.find_pc_line(pc).line
     block = gdb.block_for_pc(pc)
     values, categories = {}, {}
@@ -78,8 +79,11 @@ def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value]) -> None:
             name = symbol.name
             if name in seen or not (symbol.is_argument or symbol.is_variable):
                 continue
-            if not symbol.is_argument and symbol.line >= line:
-                continue  # not declared yet: an outer variable of this name is still live
+            # Declared later, or on this line before its first run in this call: an outer variable
+            # of this name is still live. Once the line has run (a for header's counter on later
+            # iterations), the snapshot shows what memory holds before the line runs again.
+            if not symbol.is_argument and (symbol.line > line or (symbol.line == line and not revisit)):
+                continue
             seen.add(name)
             try:
                 values[name], categories[name] = encode(read(symbol))
@@ -91,14 +95,37 @@ def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value]) -> None:
         block = block.superblock
 
 
+def line_entries() -> list[tuple[int, int]]:
+    """Every (pc, line) row of program.c's DWARF line table.
+
+    GDB's own line table keeps only the first address of consecutive rows for one line, which
+    drops the back-edge targets of a loop written on one line, so read the rows with objdump.
+    """
+    listing = subprocess.run(
+        ["objdump", "--dwarf=decodedline", gdb.current_progspace().filename],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    entries = []
+    for row in listing.splitlines():
+        fields = row.split()
+        if len(fields) >= 3 and fields[0] == "program.c" and fields[1].isdigit() and fields[2].startswith("0x"):
+            entries.append((int(fields[2], 16), int(fields[1])))
+    return entries
+
+
+FIRST: dict[str, int] = {}  # function -> its lowest breakpoint, the first stop of every call
+
+
 def set_breakpoints() -> None:
     # Break only at this translation unit's line entries. This also catches
     # callbacks from libraries without stepping through library implementations.
     arch = gdb.selected_inferior().architecture()
     body: dict[str, int] = {}  # function -> first PC after its prologue, as for "break function"
-    for entry in gdb.lookup_global_symbol("main").symtab.linetable():
-        block = gdb.block_for_pc(entry.pc)
-        if entry.line <= 0 or not block or block.is_static or block.is_global:
+    for pc, line in line_entries():
+        block = gdb.block_for_pc(pc)
+        if line <= 0 or not block or block.is_static or block.is_global:
             continue
         function = block
         while not function.function:
@@ -108,11 +135,12 @@ def set_breakpoints() -> None:
             probe = gdb.Breakpoint(name, internal=True)
             body[name] = probe.locations[0].address
             probe.delete()
-        if entry.pc < body[name]:
+        if pc < body[name]:
             continue  # Registers and stack frame are not set up yet.
-        if "%fs:0x28" in arch.disassemble(entry.pc)[0]["asm"]:
+        if "%fs:0x28" in arch.disassemble(pc)[0]["asm"]:
             continue  # x86-64 stack-protector setup, which GCC attributes to the opening brace.
-        gdb.Breakpoint(f"*{entry.pc}", internal=True)
+        gdb.Breakpoint(f"*{pc}", internal=True)
+        FIRST[name] = min(FIRST.get(name, pc), pc)
 
 
 def live(limit: int) -> None:
@@ -124,25 +152,32 @@ def live(limit: int) -> None:
     set_breakpoints()
     gdb.events.stop.connect(stop)
     gdb.execute("run < stdin > stdout 2> stderr")
-    previous = None
-    last_pc = 0
+    last: dict[int, tuple[str, int, int]] = {}  # frame pointer -> (function, line, pc) of its last stop
+    seen: dict[int, set[int]] = {}  # frame pointer -> lines already run in this call
     count = 0
     while gdb.selected_inferior().pid:
         if Path("signal").exists():
             return
         frame = gdb.newest_frame()
-        location = frame.find_sal()
-        # GCC may map several increasing PCs to one source line. A backward
-        # edge to the same line starts another loop iteration. The frame pointer
-        # separates a recursive callee from its caller on the same line.
-        key = (frame.name(), location.line, int(frame.read_register("fp")))
-        if previous != key or frame.pc() <= last_pc:
+        fp, pc = int(frame.read_register("fp")), frame.pc()
+        name, line = frame.name(), frame.find_sal().line
+        # GCC maps several increasing PCs to one source line. Compared with the last stop in
+        # the same frame, a higher PC on the same line continues the step (also after a call
+        # returns into the middle of the line), and a backward edge starts another iteration.
+        if pc == FIRST.get(name):
+            last.pop(fp, None)  # a new call; a returned call at this frame pointer is gone
+            seen.pop(fp, None)
+        previous = last.get(fp)
+        iteration = previous is not None and pc <= previous[2]  # backward edge in this call
+        if previous is None or previous[:2] != (name, line) or iteration:
             if count == limit:
                 Path("limit").touch()
                 return
-            record(frame.pc(), frame.read_var)
+            lines = seen.setdefault(fp, set())
+            record(pc, frame.read_var, line in lines)
+            lines.add(line)
             count += 1
-        previous, last_pc = key, frame.pc()
+        last[fp] = (name, line, pc)
         gdb.execute("continue", to_string=True)
     Path("exit").write_text(str(int(gdb.parse_and_eval("$_exitcode"))))
 
