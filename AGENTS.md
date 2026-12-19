@@ -35,6 +35,7 @@ Fixpoint trains code models on facts from sound static analyzers (Frama-C Eva, W
 - Before opening a pull request: uv run ruff check . and uv run pytest -q must pass.
 - Every pull request is reviewed by risk level (scripts/agents/review.sh). Reports go to reviews/.
 - Disagreements are settled by tests, not debate. Design questions go to the human.
+- Speed with correctness: at most two review rounds per PR. Blockers and majors (correctness, fairness, leakage, scoring) must be fixed; minors never block and are fixed only when cheap. Every merged change has tests that pin its behavior.
 
 ## Never
 - Use API keys or usage-billed credits. Agents run only on the human's subscriptions (ChatGPT for Codex, Google AI Pro for agy, the Claude app session for Claude); when a quota runs out, work waits.
@@ -46,6 +47,7 @@ Fixpoint trains code models on facts from sound static analyzers (Frama-C Eva, W
 
 ## Code conventions
 Python 3.12 via uv, type hints, ruff (line length 120), pytest. Tests that need Frama-C or MOPSA skip when FRAMAC / MOPSA are unset, like tests/test_extract.py. Small functions; no notebooks as sources of results.
+This is a research artifact and proof of concept, not a production tool: write the simplest code that is correct and reproducible. Do not add robustness for inputs the pipeline never produces.
 
 ## Current milestone
-M0: multi-agent setup and smoke test (see the setup file).
+Before kickoff (K1 to K5) and M0.

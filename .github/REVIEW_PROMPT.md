@@ -9,6 +9,8 @@ Check, in this order:
 6. Tests: do new behaviors have tests that would fail if the guarded bug were introduced?
 7. Simplicity.
 
+This repository is a research artifact and proof of concept, not a production tool. Block (blocker/major) only on items 1 to 4 and on real bugs with realistic inputs. Do not request hardening against inputs the pipeline never produces (unusual file layouts, malformed configs, hostile file names); mention such cases at most as one minor line.
+
 Output format (markdown):
 VERDICT: APPROVE or REQUEST_CHANGES
 Then findings, most severe first. Each: severity (blocker / major / minor), file:line, what is wrong, a concrete failure scenario, suggested fix. If none, say so in one line.
