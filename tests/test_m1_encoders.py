@@ -57,7 +57,7 @@ def test_record_and_collect_matrix_targets(tmp_path):
     published = {entry["id"] for entry in plan["reproduction_targets"] if entry.get("published") is not None}
     produced = {row["target"] for row in collected}
     assert {"unixcoder-poj104", "unixcoder-devign", "unixcoder-reveal", "unixcoder-reveal-full"} <= produced
-    assert {"unixcoder-poj104", "unixcoder-devign", "unixcoder-reveal", "unixcoder-reveal-full"} <= published
+    assert {"unixcoder-poj104", "unixcoder-devign", "unixcoder-reveal"} <= published
     assert produced & published <= {entry["id"] for entry in plan["reproduction_targets"]}
 
 
@@ -91,4 +91,5 @@ def test_full_reveal_targets_are_separately_labeled():
     }
     for key, (model, score) in expected.items():
         assert targets[key]["benchmark"] == "ReVeal (full train, diagnostic)"
-        assert (targets[key]["model"], targets[key]["published"]) == (model, score)
+        assert targets[key]["model"] == model and targets[key]["published"] is None  # never a pass/fail badge
+        assert str(score) in targets[key]["note"]

@@ -328,9 +328,9 @@ reproduction_targets:
   benchmark: ReVeal (full train, diagnostic)
   model: TRACED
   metric: F1
-  published: 50.4
-  source: TRACED (ICSE 2024) Table 4
-  note: Diagnostic only; paper used an unreleased validation split.
+  published: null
+  source: TRACED (ICSE 2024) Table 4 (context only)
+  note: 'Diagnostic only, never a reproduction: final checkpoint on all 15,867 train rows, no selection. TRACED reports 50.4 with selection on an unreleased validation split.'
 - id: unixcoder-reveal
   benchmark: ReVeal
   model: UniXcoder
@@ -341,9 +341,9 @@ reproduction_targets:
   benchmark: ReVeal (full train, diagnostic)
   model: UniXcoder
   metric: F1
-  published: 47.4
-  source: TRACED (ICSE 2024) Table 4
-  note: Diagnostic only; paper used an unreleased validation split.
+  published: null
+  source: TRACED (ICSE 2024) Table 4 (context only)
+  note: 'Diagnostic only, never a reproduction: final checkpoint on all 15,867 train rows, no selection. TRACED reports 47.4 with selection on an unreleased validation split.'
 - id: codebert-reveal
   benchmark: ReVeal
   model: CodeBERT
@@ -354,9 +354,9 @@ reproduction_targets:
   benchmark: ReVeal (full train, diagnostic)
   model: CodeBERT
   metric: F1
-  published: 47.3
-  source: TRACED (ICSE 2024) Table 4
-  note: Diagnostic only; paper used an unreleased validation split.
+  published: null
+  source: TRACED (ICSE 2024) Table 4 (context only)
+  note: 'Diagnostic only, never a reproduction: final checkpoint on all 15,867 train rows, no selection. TRACED reports 47.3 with selection on an unreleased validation split.'
 - id: graphcodebert-reveal
   benchmark: ReVeal
   model: GraphCodeBERT
@@ -367,9 +367,9 @@ reproduction_targets:
   benchmark: ReVeal (full train, diagnostic)
   model: GraphCodeBERT
   metric: F1
-  published: 46.6
-  source: TRACED (ICSE 2024) Table 4
-  note: Diagnostic only; paper used an unreleased validation split.
+  published: null
+  source: TRACED (ICSE 2024) Table 4 (context only)
+  note: 'Diagnostic only, never a reproduction: final checkpoint on all 15,867 train rows, no selection. TRACED reports 46.6 with selection on an unreleased validation split.'
 - id: traced-poj104
   benchmark: POJ-104
   model: TRACED

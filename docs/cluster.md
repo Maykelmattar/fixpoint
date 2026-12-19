@@ -195,7 +195,7 @@ For the K4 pilot, keep `SEED=42` and `PAIRS=100`; the commands below otherwise s
 for arm in unixcoder mlm fixpoint; do
     model="$PWD/runs/K4-encoder/$arm"
     if [[ $arm == unixcoder ]]; then model=microsoft/unixcoder-base-nine; fi
-    PAIRS=100 bash code-bench/benchmarks/primevul/run.sh "$model" "$PWD/runs/K4-encoder/primevul/$arm"
+    "${gpu[@]}" env PAIRS=100 bash code-bench/benchmarks/primevul/run.sh "$model" "$PWD/runs/K4-encoder/primevul/$arm"
 done
 ```
 
@@ -210,7 +210,7 @@ It shows the effect of the rows our carved split removes from training; its numb
 
 ```bash
 bash code-bench/scripts/setup_envs.sh traced codebench
-bash code-bench/scripts/fetch_data.sh traced primevul
+bash code-bench/scripts/fetch_data.sh traced traced-full primevul
 uv run python scripts/cluster/m1_encoders.py --list
 sbatch --array=0-62 scripts/cluster/m1_encoders.sbatch
 uv run python scripts/power/collect.py --runs runs/m1 --output configs/power_inputs.yaml --reproductions docs/reproductions.yaml
