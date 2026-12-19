@@ -3,6 +3,7 @@
 
 The launcher uses --record to convert each harness score into a reproduction
 record. Collection uses only the supplied results, keeping historical runs separate.
+With --reproductions PATH, also update a reproductions.yaml file in place.
 """
 
 import argparse
@@ -42,11 +43,27 @@ def collect(records: list[dict]) -> list[dict]:
     return list(grouped.values())
 
 
+def update_reproductions(existing: list[dict], collected: list[dict]) -> list[dict]:
+    rows = [dict(row) for row in existing]
+    by_target = {row["target"]: row for row in rows}
+    for row in collected:
+        target = row["target"]
+        seeds = {seed: round(score, 1) for seed, score in sorted(row["seeds"].items())}
+        if target in by_target:
+            by_target[target]["seeds"] = seeds
+        else:
+            entry = {"target": target, "seeds": seeds, "explanation": None, "used_in_results": False}
+            rows.append(entry)
+            by_target[target] = entry
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", nargs=3, metavar=("RUN", "MODEL", "SEED"))
     parser.add_argument("--runs", type=Path, default=ROOT / "runs/power")
     parser.add_argument("--output", type=Path, default=ROOT / "configs/power_inputs.yaml")
+    parser.add_argument("--reproductions", type=Path)
     args = parser.parse_args()
     if args.record:
         run, model, seed = args.record
@@ -55,7 +72,12 @@ def main() -> None:
     results = [json.loads(path.read_text()) for path in sorted(args.runs.glob("*/result.json"))]
     if not results:
         parser.error(f"No result files in {args.runs}")
-    args.output.write_text(yaml.safe_dump(collect(results), sort_keys=False))
+    collected = collect(results)
+    args.output.write_text(yaml.safe_dump(collected, sort_keys=False))
+    if args.reproductions is not None:
+        existing = yaml.safe_load(args.reproductions.read_text()) if args.reproductions.exists() else []
+        updated = update_reproductions(existing or [], collected)
+        args.reproductions.write_text(yaml.safe_dump(updated, sort_keys=False))
 
 
 if __name__ == "__main__":
