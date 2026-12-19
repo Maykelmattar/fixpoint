@@ -27,7 +27,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.dashboard import drift
-from scripts.fairness.check_preregistration import check_experiment, exists, git
+from scripts.fairness.check_preregistration import check_experiment, check_experiments, exists, git
 
 
 def read_yaml(path: Path, default=None):
@@ -62,7 +62,8 @@ def github(repo: Path, args: argparse.Namespace) -> dict:
             "--limit",
             "200",
             "--json",
-            "number,title,headRefName,baseRefName,state,labels,files,createdAt,mergedAt,closedAt,url",
+            "number,title,headRefName,headRefOid,baseRefName,state,labels,files,"
+            "createdAt,mergedAt,mergeCommit,closedAt,url",
         )
         runs = gh(
             "run",
@@ -85,23 +86,16 @@ def prepare_pr(repo: Path, pr: dict) -> dict:
     spec = f"agent-tasks/{match[1]}.md" if match else None
     base = pr.get("baseRefName", "main")
     ref = next((name for name in (f"refs/remotes/origin/{base}", f"refs/heads/{base}") if exists(repo, name)), "HEAD")
-    paths = {}
-    existing = set()
-    for file in pr.get("files", []):
-        path = file["path"]
-        change = (file.get("changeType") or file.get("status") or "").upper()
-        paths[path] = change
-        if not path.startswith("docs/preregistration/") or change in ("ADDED", "A"):
-            continue
-        if change in ("MODIFIED", "M", "DELETED", "REMOVED") or file.get("deletions"):
-            existing.add(path)
-        elif pr.get("mergedAt"):
-            # gh may omit changeType. Look for an earlier version on the base.
-            before = pr.get("createdAt") or pr["mergedAt"]
-            if git(repo, "log", ref, "-1", f"--before={before}", "--format=%H", "--", path):
-                existing.add(path)
-        elif exists(repo, f"{ref}:{path}"):
-            existing.add(path)
+    paths = [file["path"] for file in pr.get("files", [])]
+    before = f"refs/remotes/origin/{base}"
+    if pr["state"] == "MERGED":
+        merge = (pr.get("mergeCommit") or {}).get("oid")
+        before = f"{merge}^1" if merge else None
+    existing = {
+        path
+        for path in paths
+        if path.startswith("docs/preregistration/") and before and exists(repo, f"{before}:{path}")
+    }
     labels = [label["name"] if isinstance(label, dict) else label for label in pr.get("labels", [])]
     return {
         **pr,
@@ -137,7 +131,12 @@ def tasks(repo: Path, prs: list, now: float, update: bool) -> list[dict]:
     return rows
 
 
+# Include-aware config loader from scripts/fairness/check_group.py (T2), once it exists.
+LOAD_CONFIG: Callable | None = None
+
+
 def group_checker(repo: Path) -> Callable | None:
+    global LOAD_CONFIG
     path = repo / "scripts/fairness/check_group.py"
     if not path.is_file():
         return None
@@ -145,6 +144,7 @@ def group_checker(repo: Path) -> Callable | None:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    LOAD_CONFIG = getattr(module, "load_config", None)
     return module.check_group
 
 
@@ -154,13 +154,21 @@ def checked_path(root: Path, path: Path) -> Path:
     return path
 
 
-def arm_config(root: Path, directory: Path, arm: dict) -> dict:
+def arm_config(root: Path, directory: Path, arm: dict) -> dict | None:
+    if not arm.get("config"):
+        return None
     config = checked_path(root, directory / arm["config"])
+    if not config.is_file():
+        return None
+    if LOAD_CONFIG is not None:
+        try:
+            return LOAD_CONFIG(config)[0]  # includes resolved, as check_group.py sees the config
+        except Exception:  # noqa: BLE001 - an unresolvable include is reported as a missing config
+            return None
     return tomllib.loads(config.read_text()) if config.suffix == ".toml" else read_yaml(config, {})
 
 
-def arm_state(root: Path, directory: Path, arm: dict, seeds: list, files: dict) -> dict:
-    settings = arm_config(root, directory, arm)
+def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -> dict:
     data = settings.get("data", {})
     manifest = data.get("manifest")
     log = data.get("decontamination_log")
@@ -173,7 +181,7 @@ def arm_state(root: Path, directory: Path, arm: dict, seeds: list, files: dict) 
     for seed in seeds:
         result = files.get(str(seed), {})
         for key, value in result.get("metrics", {}).items():
-            if isinstance(value, (int, float)):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
                 metrics[key].append(value)
     return {
         "name": arm["name"],
@@ -190,29 +198,40 @@ def arm_state(root: Path, directory: Path, arm: dict, seeds: list, files: dict) 
 
 def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = "HEAD", link: str = "") -> list:
     groups = []
-    for directory in sorted((root / "experiments").glob("*/")):
+    for directory, date, violation in check_experiments(root / "experiments", repo, ref):
         path = directory / "group.yaml"
-        date, violation = check_experiment(directory, repo, ref)
         errors = [violation] if violation else []
         config = read_yaml(path, {})
-        if checker and path.is_file():
+        files = defaultdict(dict)
+        splits = set()
+        for file in sorted((directory / "results").glob("*.json")):
+            result = json.loads(file.read_text())
+            splits.add(result.get("split"))
+            arm_name, marker, seed = file.stem.rpartition("-seed")
+            if marker:
+                files[arm_name][seed] = result
+        seeds = config.get("seeds", [])
+        arms = []
+        missing_configs = []
+        for arm in config.get("arms", []):
+            settings = arm_config(root, directory, arm)
+            if settings is None:
+                missing_configs.append(f"Missing config for {arm['name']}: {arm.get('config') or 'no path'}")
+            arms.append(arm_state(root, settings or {}, arm, seeds, files[arm["name"]]))
+        if missing_configs:
+            errors.extend(missing_configs)
+        elif checker and path.is_file():
             try:
                 errors.extend(checker(path))
             except Exception as exc:
                 errors.append(f"Group check failed: {exc}")
-        files = defaultdict(dict)
-        for file in sorted((directory / "results").glob("*.json")):
-            name, marker, seed = file.stem.rpartition("-seed")
-            if marker:
-                files[name][seed] = json.loads(file.read_text())
-        seeds = config.get("seeds", [])
-        arms = [arm_state(root, directory, arm, seeds, files[arm["name"]]) for arm in config.get("arms", [])]
         groups.append(
             {
                 "id": directory.name,
                 "link": link or f"experiments/{directory.name}/",
                 "arms": arms,
                 "seeds": seeds,
+                "splits": splits,
                 "gate": config.get("gate"),
                 "registered": date,
                 "errors": errors,
@@ -224,6 +243,7 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
 
 def snapshot(repo: Path, ref: str, dest: Path) -> None:
     """Materialize the full input tree so unchanged arms are compared with changed ones."""
+    policy = "configs/protected_data.yaml"
 
     def copy(path: str) -> Path:
         target = checked_path(dest, dest / path)
@@ -245,37 +265,46 @@ def snapshot(repo: Path, ref: str, dest: Path) -> None:
         "pyproject.toml",
     )
     for path in filter(None, files.split("\0")):
-        if path.endswith((".yaml", ".yml", ".toml", ".json", ".md")):
+        if path != policy and path.endswith((".yaml", ".yml", ".toml", ".json", ".md")):
             copy(path)
     for group in dest.glob("experiments/*/group.yaml"):
         for arm in read_yaml(group, {}).get("arms", []):
-            config = arm_config(dest, group.parent, arm)
+            config = arm_config(dest, group.parent, arm) or {}
             for key in ("manifest", "decontamination_log"):
                 name = config.get("data", {}).get(key)
                 if name and exists(repo, f"{ref}:{name}"):
                     copy(name)
+    # The group checker also reads the policy relative to its input tree.
+    if (repo / policy).is_file():
+        (dest / policy).parent.mkdir(parents=True, exist_ok=True)
+        (dest / policy).write_bytes((repo / policy).read_bytes())
 
 
-def pr_checks(repo: Path, pr: dict, checker: Callable | None, fixture: bool) -> list[drift.DriftItem]:
+def pr_checks(
+    repo: Path, pr: dict, checker: Callable | None, fixture: bool, manifests: set[str]
+) -> list[drift.DriftItem]:
     head = pr["headRefName"]
-    if pr["state"] != "OPEN":
+    if pr["state"] != "OPEN" or not any(
+        p.startswith(("experiments/", "configs/", "docs/preregistration/")) or p in manifests for p in pr["paths"]
+    ):
         return []
-    ref = f"origin/{head}"
     try:
-        git(repo, "check-ref-format", "--branch", head)
+        number = int(pr["number"])
+        ref = f"refs/remotes/origin/pr/{number}"
         # Fixtures can use a planted local origin or a cached remote-tracking ref.
         origin = (
             git(repo, "remote", "get-url", "origin") if fixture and "origin" in git(repo, "remote").splitlines() else ""
         )
         if not fixture or (origin and (repo / origin).is_dir()):
-            git(repo, "fetch", "origin", head)
-        elif not exists(repo, ref) and not any(p.startswith(("experiments/", "configs/")) for p in pr["paths"]):
-            return []
+            git(repo, "fetch", "origin", f"+refs/pull/{number}/head:{ref}")
+        commit = git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+        if commit != pr["headRefOid"]:
+            raise ValueError(f"PR #{number} head mismatch: expected {pr['headRefOid']}, fetched {commit}")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            snapshot(repo, ref, root)
-            groups = collect_groups(root, repo, checker, ref, pr["url"])
-            state = {"groups": groups, "checker": True, "protected_data": protected_data(root)}
+            snapshot(repo, commit, root)
+            groups = collect_groups(root, repo, checker, commit, pr["url"])
+            state = {"groups": groups, "checker": True, "protected_data": protected_data(repo)}
             return drift.fairness(state) + drift.data(state)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, yaml.YAMLError) as exc:
         return [drift.DriftItem("availability", "amber", head, pr["url"], f"PR checks unavailable: {exc}")]
@@ -291,7 +320,7 @@ def experiments(state: dict, repo: Path) -> list:
     groups = {g["id"]: g for g in state["groups"]}
     for path in repo.glob("docs/preregistration/E*.md"):
         if path.stem not in groups:
-            date, _ = check_experiment(repo / "experiments" / path.stem, repo)
+            date, _ = check_experiment(repo / "experiments" / path.stem, repo, additions={})
             groups[path.stem] = {"registered": date, "arms": [], "seeds": []}
     rows = []
     for eid in dict.fromkeys([*planned, *groups]):
@@ -411,8 +440,11 @@ def collect(repo: Path, args: argparse.Namespace) -> dict:
     }
     rules = [drift.results, drift.fairness, drift.data, drift.protocol, drift.reproduction, drift.scope, drift.schedule]
     items = [item for rule in rules for item in rule(state)]
+    manifests = {
+        os.path.normpath(arm["manifest"]) for group in state["groups"] for arm in group["arms"] if arm["manifest"]
+    }
     for pr in prs:
-        items.extend(pr_checks(repo, pr, checker, bool(args.github_json)))
+        items.extend(pr_checks(repo, pr, checker, bool(args.github_json), manifests))
     items.sort(key=lambda i: ["red", "amber", "info"].index(i.severity))
     agents, events = people_and_events(repo, work, prs)
     milestone = next((m for m in plan.get("milestones", []) if m["id"] == plan["current_milestone"]), {})

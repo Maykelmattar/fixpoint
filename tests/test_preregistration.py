@@ -81,3 +81,43 @@ def test_registration_on_parallel_branch(repo: Path) -> None:
     commit(repo)
     subprocess.run(["git", "merge", "--no-edit", "plan"], cwd=repo, check=True)
     assert check(repo).returncode == 1
+
+
+def test_deleted_result_before_registration(repo: Path) -> None:
+    result(repo)
+    commit(repo)
+    (repo / "experiments/E2/results/a-seed42.json").unlink()
+    commit(repo)
+    register(repo)
+    commit(repo)
+    (repo / "experiments/E2/results/b-seed43.json").write_text("{}")
+    commit(repo)
+    run = check(repo)
+    assert run.returncode == 1
+    assert "a-seed42.json" in run.stdout
+
+
+def test_same_result_added_on_two_branches(repo: Path) -> None:
+    commit(repo)
+    subprocess.run(["git", "switch", "-qc", "early"], cwd=repo, check=True)
+    result(repo)
+    commit(repo)
+    subprocess.run(["git", "switch", "-q", "-"], cwd=repo, check=True)
+    register(repo)
+    commit(repo)
+    result(repo)
+    commit(repo)
+    subprocess.run(["git", "merge", "--no-edit", "early"], cwd=repo, check=True)
+    assert check(repo).returncode == 1
+
+
+def test_deleted_experiment_with_unregistered_result(repo: Path) -> None:
+    path = repo / "experiments/E2/results/archive/score.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("0.5")
+    commit(repo)
+    subprocess.run(["git", "rm", "-qr", "experiments/E2"], cwd=repo, check=True)
+    commit(repo)
+    run = check(repo)
+    assert run.returncode == 1
+    assert "E2" in run.stdout
