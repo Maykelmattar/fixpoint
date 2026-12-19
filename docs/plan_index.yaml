@@ -63,7 +63,7 @@ checks:
   title: Pilot
   output: 'Pilot report on signal and pipeline performance at scale'
   status: partial
-  note: Both pilots and their pre-registrations are prepared in PR 13, which waits on the human's approval. No pilot has run, and PrimeVul has no runner yet.
+  note: Both pilots and their pre-registrations are merged (PR 13, approved by the human). No pilot has run. The PrimeVul runner is code-bench/benchmarks/primevul; its data is not fetched yet.
 - id: K5
   title: Confirm reference facts
   output: Values recorded in the decision log
@@ -486,6 +486,18 @@ reproduction_targets:
   published: 66.5
   source: PLAN.md Phase 1
   note: EvalPlus leaderboard check. Metric label unspecified.
+- id: unixcoder-primevul-f1
+  benchmark: PrimeVul
+  model: UniXcoder
+  metric: F1
+  published: 21.43
+  source: 'PrimeVul (arXiv 2403.18624v2), UniXcoder trained and tested on PrimeVul: Acc 96.86, F1 21.43, VD-S 89.21, P-C 1.60'
+- id: unixcoder-primevul-pc
+  benchmark: PrimeVul (paired)
+  model: UniXcoder
+  metric: P-C
+  published: 1.6
+  source: 'PrimeVul (arXiv 2403.18624v2), UniXcoder trained and tested on PrimeVul: Acc 96.86, F1 21.43, VD-S 89.21, P-C 1.60'
 
 tolerance_rule: pass if |mean - published| <= max(1.0, 2 * std)
 

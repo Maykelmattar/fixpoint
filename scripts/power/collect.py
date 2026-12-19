@@ -15,7 +15,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 # docs/LITERATURE.md, with the local D2A split size from docs/PLAN.md.
-TASKS = {"devign": (2732, "Acc"), "reveal": (4535, "F1"), "d2a": (618, "Acc")}
+TASKS = {"devign": (2732, "Acc"), "reveal": (4535, "F1"), "d2a": (618, "Acc"),
+         "primevul": (None, "F1")}
 
 
 def record(run: Path, model: str, seed: int) -> None:
@@ -28,6 +29,8 @@ def record(run: Path, model: str, seed: int) -> None:
         "explanation": None,
         "used_in_results": False,
     }
+    if "n_test" in score:
+        result["n_test"] = score["n_test"]
     (run / "result.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
@@ -35,8 +38,10 @@ def collect(records: list[dict]) -> list[dict]:
     grouped = {}
     for record in records:
         target = record["target"]
-        n, metric = TASKS[target.split("-")[-1]]
-        row = grouped.setdefault(target, {"target": target, "n_test": n, "metric": metric, "seeds": {}})
+        task = target.split("-")[-1]
+        n, metric = TASKS[task]
+        row = grouped.setdefault(target, {"target": target, "n_test": record.get("n_test", n),
+                                          "metric": metric, "seeds": {}})
         for seed, score in record["seeds"].items():
             if int(seed) in row["seeds"]:
                 raise ValueError(f"Duplicate {target} seed {seed}")

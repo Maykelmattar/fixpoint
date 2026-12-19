@@ -7,6 +7,7 @@ Benchmarks for comparing our code models against TRACED, the CodeXGLUE baselines
 
 ```
 benchmarks/traced/     TRACED + CodeXGLUE encoder tasks (TRACED's own scripts, CodeXGLUE evaluators)
+benchmarks/primevul/   PrimeVul encoder fine-tuning and authors' vulnerability metrics
 benchmarks/llm/        vLLM server + official CRUXEval, EvalPlus and LiveCodeBench harnesses
 benchmarks/swebench/   SWE-bench Verified: mini-swe-agent scaffold + official harness
 approach/              verifiers project (uv): our tasksets, e.g. environments/understanding/cruxeval
@@ -59,6 +60,23 @@ Deviations and gaps:
 - **ReVeal validation split.** TRACED released only train and test. `prepare_data.py` carves a stratified 2,268-row validation set (the paper's size) from train with seed 42, so we train on 13,599 rows instead of 15,867.
 - **Execution estimation.** The CodeNet execution-estimation data (path and value prediction) and its fine-tuning script are not in TRACED's release. That task has to be regenerated with TRACED's tracer (`third_party/TRACED_ICSE_24/tracer`, marked work-in-progress by the authors).
 - **Encoder families.** TRACED's scripts load RoBERTa-family encoders only (TRACED, UniXcoder, CodeBERT, GraphCodeBERT). Its CodeT5 and PLBART rows came from other code.
+
+### PrimeVul (encoders)
+
+`benchmarks/primevul/run.sh <model> [output_dir]` uses the official chronological
+train/validation/test release. It follows the authors' open-source encoder baseline recipe: 10 epochs
+(README, Standard Binary Classification: `num_train_epochs`), block size 512 (README: `block_size`),
+train batch 64 and eval batch 128 (README: `per_gpu_train_batch_size` and
+`per_gpu_eval_batch_size`), learning rate 2e-5 (README: `learning_rate`), 1,000 warmup steps
+(README: `warmup_steps`), max gradient norm 1.0 (README: `max_grad_norm`), and AdamW epsilon 1e-8
+(README: `adam_epsilon`). The default seed is 123456 (README: `seed`). Validation F1 selects the checkpoint.
+The local
+implementation substitutes a compact Transformers trainer for the authors' Python 3.8 trainer, whose
+training interface is not pinned in this checkout; model/tokenizer and learning recipe stay the same.
+The runner predicts both `primevul_test.jsonl` and `primevul_test_paired.jsonl`. The paired test is
+sliced with `PAIRS=N` in file order and records `selected_pairs.json`.
+The release archive is `data/raw/primevul/primevul.zip`; fetch_data.sh refuses to unpack until its
+human-approved SHA-256 replaces the placeholder.
 
 ### Verified locally
 

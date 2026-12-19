@@ -15,3 +15,16 @@ if [[ ! -d $release ]]; then
   rm "$raw/traced_data.zip"
 fi
 python3 -I "$root/benchmarks/traced/prepare_data.py" --release "$release" --out "$root/data/traced"
+
+# PrimeVul original release. The human supplies the approved archive and checksum.
+prime_raw=$root/data/raw/primevul
+prime_archive=$prime_raw/primevul.zip
+prime_sha256=CHECKSUM_PLACEHOLDER
+if [[ ! -f $prime_archive ]]; then
+  echo "PrimeVul archive missing: $prime_archive (fetch only after human approval)" >&2
+  exit 2
+fi
+[[ $prime_sha256 != CHECKSUM_PLACEHOLDER ]] || { echo "Set approved PrimeVul SHA-256 first" >&2; exit 2; }
+echo "$prime_sha256  $prime_archive" | sha256sum --check --status
+mkdir -p "$root/data/primevul"
+unzip -q -o "$prime_archive" -d "$root/data/primevul"
