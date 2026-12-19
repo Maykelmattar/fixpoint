@@ -23,10 +23,10 @@ class DriftItem:
 
 @cache
 def patterns(glob: str) -> set[str]:
-    """fnmatch treats ** like *, so also expand every optional directory prefix."""
+    """fnmatch treats ** like *, so also expand every optional directory prefix; a trailing /** also matches the bare directory."""
     before, marker, after = glob.partition("**/")
     if not marker:
-        return {glob}
+        return {glob, glob[:-3]} if glob.endswith("/**") else {glob}
     return {before + part + tail for tail in patterns(after) for part in ("", marker)}
 
 
@@ -77,6 +77,16 @@ def protocol(state: State) -> list[DriftItem]:
     for pr in state["prs"]:
         if pr["state"] != "OPEN" and (pr.get("mergedAt") or "") < "2026-12-18":
             continue
+        if pr.get("history_unavailable"):
+            items.append(
+                DriftItem(
+                    "availability",
+                    "amber",
+                    pr["headRefName"],
+                    pr["url"],
+                    "Pre-registration history unavailable. Treating all changed plans as existing.",
+                )
+            )
         if "human-approved" in pr["labels"]:
             continue
         for path in pr["paths"]:
