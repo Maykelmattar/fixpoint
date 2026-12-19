@@ -77,6 +77,16 @@ def protocol(state: State) -> list[DriftItem]:
     for pr in state["prs"]:
         if pr["state"] != "OPEN" and (pr.get("mergedAt") or "") < "2026-12-18":
             continue
+        if pr.get("history_unavailable"):
+            items.append(
+                DriftItem(
+                    "availability",
+                    "amber",
+                    pr["headRefName"],
+                    pr["url"],
+                    "Pre-registration history unavailable. Treating all changed plans as existing.",
+                )
+            )
         if "human-approved" in pr["labels"]:
             continue
         for path in pr["paths"]:

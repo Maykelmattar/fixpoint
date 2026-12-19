@@ -149,6 +149,49 @@ def test_protocol_uses_open_pr_base(repo: Path) -> None:
     fires(build(repo, dict(pr, baseRefName="release")), "protocol")
 
 
+@pytest.mark.parametrize(
+    "history",
+    [
+        {"state": "MERGED", "mergedAt": "2026-12-19T13:00:00Z", "mergeCommit": {"oid": "a" * 40}},
+        {"state": "MERGED", "mergedAt": "2026-12-19T13:00:00Z", "mergeCommit": None},
+        {"baseRefName": "unfetched"},
+    ],
+    ids=["unfetched-merge-commit", "missing-merge-commit", "missing-remote-base-ref"],
+)
+def test_protocol_unavailable_history(repo: Path, history: dict) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "update-ref", "refs/pull/1/head", "HEAD")
+    paths = ["docs/preregistration/E2.md", "docs/preregistration/E9.md"]
+    pr = dict(PR, number=1, headRefOid=oid(repo), files=[{"path": p} for p in paths], **history)
+    data = build(repo, pr)
+    violations = items(data, "protocol")
+    assert len(violations) == len(paths)
+    for path in paths:
+        assert any(path in item["reason"] and item["severity"] == "red" for item in violations)
+    assert len(items(data, "availability")) == 1
+    warning = fires(data, "availability", "amber")
+    assert "history unavailable" in warning["reason"].lower() and warning["link"] == PR["url"]
+
+
+@pytest.mark.parametrize("fetch", [False, True])
+def test_protocol_resolves_missing_remote_base(repo: Path, fetch: bool) -> None:
+    if fetch:
+        origin = repo.parent / "origin.git"
+        git(repo, "clone", "-q", "--bare", ".", str(origin))
+        git(repo, "remote", "add", "origin", str(origin))
+        git(origin, "branch", "release")
+        git(origin, "update-ref", "refs/pull/1/head", "HEAD")
+    else:
+        git(repo, "branch", "release")
+        git(repo, "update-ref", "refs/remotes/origin/pr/1", "HEAD")
+    paths = ["docs/preregistration/E2.md", "docs/preregistration/E9.md"]
+    pr = dict(PR, number=1, headRefOid=oid(repo), baseRefName="release", files=[{"path": p} for p in paths])
+    data = build(repo, pr)
+    assert not items(data, "availability")
+    assert len(items(data, "protocol")) == 1
+    assert paths[0] in fires(data, "protocol")["reason"]
+
+
 def test_reproduction(repo: Path) -> None:
     def measure(seeds: dict, explanation: str | None = None) -> dict:
         record = dict(target="traced-d2a", seeds=seeds, explanation=explanation, used_in_results=False)
@@ -334,6 +377,87 @@ def test_fork_pr_checks_manifest_against_base(repo: Path, weaken_policy: bool) -
     mismatch = build(repo, dict(pr, headRefOid=oid(repo)))
     assert not items(mismatch, "data")
     fires(mismatch, "availability", "amber")
+
+
+@pytest.mark.parametrize("reference_policy", [False, True])
+def test_fork_pr_checks_budget_against_base(repo: Path, reference_policy: bool) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    policy = "configs/fairness_policy.yaml"
+    write(repo, policy, "budget_segments: [lr]")
+    write(
+        repo,
+        "scripts/fairness/check_group.py",
+        "import yaml\n"
+        "def check_group(path):\n"
+        "    policy = path.parents[2] / 'configs/fairness_policy.yaml'\n"
+        "    budget = yaml.safe_load(policy.read_text())['budget_segments']\n"
+        "    arms = yaml.safe_load(path.read_text())['arms']\n"
+        "    rates = {yaml.safe_load((path.parent / arm['config']).read_text())['optimizer']['lr'] for arm in arms}\n"
+        "    return ['different optimizer.lr'] if 'lr' in budget and len(rates) > 1 else []\n",
+    )
+    group(repo, allowed_differences=["optimizer.lr"])
+    for arm in ("control", "fixpoint"):
+        write(repo, f"experiments/E2/configs/{arm}.yaml", "optimizer: {lr: 0.01}")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Equal budgets")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "switch", "-qc", "fork")
+    path = "experiments/E2/configs/control.yaml"
+    # A config can also request a second copy of the policy through a data path.
+    log = "\ndata: {decontamination_log: ./configs/fairness_policy.yaml}" if reference_policy else ""
+    write(repo, path, "optimizer: {lr: 0.02}" + log)
+    write(repo, policy, "budget_segments: []")
+    data = build(repo, finish_pr(repo, policy, path, head="main"))
+    assert not items(data, "availability")
+    item = fires(data, "fairness")
+    assert "optimizer.lr" in item["reason"] and item["link"] == PR["url"]
+
+
+@pytest.mark.parametrize("config", ["configs/control.yaml", r".\configs\control.yaml"])
+def test_pr_snapshot_training_include(repo: Path, config: str) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    write(
+        repo,
+        "scripts/fairness/check_group.py",
+        "import tomllib, yaml\n"
+        "def check_group(path): return []\n"
+        "def load_config(path):\n"
+        "    config = yaml.safe_load(path.read_text())\n"
+        "    if 'include' in config:\n"
+        "        config = tomllib.loads((path.parent / config['include']).read_text())\n"
+        "    return config, []\n",
+    )
+    group(repo)
+    group_path = repo / "experiments/E2/group.yaml"
+    group_path.write_text(group_path.read_text().replace("configs/control.yaml", config))
+    path = "experiments/E2/configs/control.yaml"
+    write(repo, path, "include: ../../../training/rl.toml")
+    write(repo, "training/rl.toml", '[selection]\nsplit = "valid"')
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Include training settings")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    write(repo, "training/rl.toml", '[selection]\nsplit = "test"')
+    data = build(repo, finish_pr(repo, "training/rl.toml"))
+    assert not items(data, "availability")
+    assert len(items(data, "fairness")) == 1
+    item = fires(data, "fairness")
+    assert "control selects on test" in item["reason"] and item["link"] == PR["url"]
+
+
+@pytest.mark.parametrize("manifest", ["./configs/paths.txt", r".\configs\paths.txt"])
+def test_pr_snapshot_normalizes_manifest(repo: Path, manifest: str) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    group(repo)
+    path = "experiments/E2/configs/control.yaml"
+    write(repo, path, yaml.safe_dump({"data": {"manifest": manifest, "decontamination_log": "./configs/log.txt"}}))
+    write(repo, "configs/paths.txt", TEST_PATH)
+    write(repo, "configs/log.txt", "clean")
+    data = build(repo, finish_pr(repo, path, "configs/paths.txt", "configs/log.txt"))
+    assert not items(data, "availability")
+    assert len(items(data, "data")) == 1
+    item = fires(data, "data")
+    assert TEST_PATH in item["reason"] and item["link"] == PR["url"]
 
 
 def test_skip_unrelated_pr(repo: Path) -> None:
