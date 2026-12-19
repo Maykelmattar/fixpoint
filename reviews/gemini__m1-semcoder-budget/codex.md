@@ -1,0 +1,6 @@
+Reviewed: b138adbe977c72ada820a924118e286704cd4dcc
+VERDICT: REQUEST_CHANGES
+
+- major, [docs/decisions/2026-12-19-m1-semcoder-budget.md](/tmp/tmp.OtABtD2q1G/docs/decisions/2026-12-19-m1-semcoder-budget.md): The decision treats `346 - 14 = 332` as SemCoder’s matched training budget, but the 14 overflow skips still consumed batches and training compute. A Fixpoint run capped at 332 updates processes fewer batches than the released checkpoint, so it does not match that checkpoint’s data exposure or training budget. Match the reference’s 346 trainer steps or consumed tokens across arms, and report skipped optimizer updates separately.
+
+- minor, [docs/decisions/2026-12-19-m1-semcoder-budget.md](/tmp/tmp.OtABtD2q1G/docs/decisions/2026-12-19-m1-semcoder-budget.md): The SemCoder-S decision selects exactly `203,414` training examples even though the document derives a possible range of `203,395`–`203,414` and says the exact total is unresolved. A reader could treat this endpoint as confirmed. Keep the range in the decision or mark the endpoint as an explicit working assumption.
