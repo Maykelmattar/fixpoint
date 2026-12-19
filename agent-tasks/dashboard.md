@@ -106,3 +106,15 @@ Config includes (YAML `include`, TOML `includes`) are resolved by T2's `scripts/
 20. A missing arm config (YAML or TOML) is one red fairness item, never a crash.
 21. Booleans are not metrics (`isinstance(v, bool)` excluded from means).
 22. `test_repository` writes to `tmp_path` via `--out`, never to the repo's `dashboard/`.
+
+## Review round 2 (Gemini re-review of the setup PR, 2026-12-19)
+23. `snapshot()` pins **both** policy files from the base checkout: `configs/protected_data.yaml` and
+    `configs/fairness_policy.yaml`. A PR that empties `budget_segments` must still be checked against the base policy.
+    Test mirroring `test_fork_pr_checks_manifest_against_base`.
+24. `prepare_pr()` fails closed: if the "before" commit (`mergeCommit^1`, or the base ref for an open PR, with the
+    same fallback and fetch as `ref`) cannot be resolved locally, every changed `docs/preregistration/*.md` counts as
+    existing (protocol drift) and an amber item says the history was unavailable. Tests: unfetched mergeCommit, missing
+    remote base ref.
+25. `snapshot()` also materializes `training/`, and normalizes config and manifest names with
+    `posixpath.normpath(name.replace("\\", "/"))` before `exists()` and `copy()`. Tests: an arm including
+    `../../../training/rl.toml`; a manifest written as `./configs/paths.txt`.

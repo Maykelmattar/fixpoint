@@ -11,17 +11,7 @@ cd "$dir"
 uv run ruff check .
 uv run pytest -q
 git add -A
-# Never commit data, outputs, weights or secrets (AGENTS.md "Never"): refuse instead of guessing.
-bad="$(git diff --cached --name-only | grep -E -i \
-  '(^|/)(data|out|outputs|runs|checkpoints?)/|\.(pt|pth|bin|safetensors|ckpt|onnx|gguf|parquet|arrow|npy|npz|h5)$|(^|/)\.env|secret|credential|token' \
-  | grep -v -E '^(tests/fixtures|docs)/' || true)"
-big="$(git diff --cached --name-only -z | xargs -0 -r -I{} sh -c '[ -f "{}" ] && [ $(wc -c < "{}") -gt 2000000 ] && echo "{}"' || true)"
-if [ -n "$bad$big" ]; then
-  git reset --quiet
-  echo "Refusing to commit (data, weights, secrets or files over 2 MB):" >&2
-  printf '%s\n' $bad $big >&2
-  exit 1
-fi
+"$root/scripts/agents/guard-staged.sh"
 git diff --cached --stat
 git commit -m "feat(${slug}): ${slug} [${agent}]
 

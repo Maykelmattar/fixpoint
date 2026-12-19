@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the changed paths (one per line on stdin) that match docs/plan_index.yaml high_risk_paths.
 
-Exit 0 if any path matches, 1 otherwise. Used by review.sh to escalate a task declared risk: low.
+Exit 0 on success whether or not a path matched (output means escalate); nonzero only on errors. Used by review.sh to escalate a task declared risk: low.
 """
 
 import fnmatch
@@ -29,7 +29,7 @@ def main() -> int:
         if path and any(fnmatch.fnmatchcase(path, p) for g in globs for p in patterns(g))
     ]
     print("\n".join(hits))
-    return 0 if hits else 1
+    return 0
 
 
 if __name__ == "__main__":

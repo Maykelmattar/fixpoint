@@ -25,9 +25,12 @@ base_risk="$(spec_risk "$BASE")"
 risk=high
 if [ "$branch_risk" = low ] && { [ -z "$base_risk" ] || [ "$base_risk" = low ]; }; then risk=low; fi
 if [ "$risk" = low ]; then
-  escalate="$(git -C "$root" diff --name-only "${BASE}...origin/${branch}" \
-    | (cd "$root" && uv run --no-sync python scripts/agents/high_risk_paths.py) || true)"
-  if [ -n "$escalate" ]; then
+  # Fail closed: renames list both sides, and any checker error counts as high risk.
+  if ! escalate="$(git -C "$root" diff --name-status --no-renames "${BASE}...origin/${branch}" | cut -f2- \
+    | (cd "$root" && uv run --no-sync python scripts/agents/high_risk_paths.py))"; then
+    echo "Risk check failed; treating as high risk." >&2
+    risk=high
+  elif [ -n "$escalate" ]; then
     echo "Declared low risk, but touches high-risk paths: $(echo "$escalate" | tr '\n' ' ')" >&2
     risk=high
   fi

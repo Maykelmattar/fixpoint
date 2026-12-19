@@ -14,5 +14,5 @@ git -C "$root" worktree add -b "$branch" "$dir" "$BASE" >&2
 (cd "$dir" && git submodule update --init --quiet >&2 || true)
 # Agents run sandboxed without network, so dependencies are installed here.
 (cd "$dir" && uv sync --frozen --quiet >&2)
-python3 "$root/scripts/agents/task_status.py" --set "$slug" in_progress >&2 || true
+(cd "$root" && uv run --no-sync python scripts/agents/task_status.py --set "$slug" in_progress >&2) || true
 echo "$dir"
