@@ -88,3 +88,78 @@ def test_collect_preserves_inputs_on_missing_or_duplicate_runs(tmp_path: Path) -
     assert failure.returncode != 0
     assert "Duplicate traced-d2a seed 42" in failure.stderr
     assert output.read_text() == "original\n"
+
+
+def test_collect_updates_reproductions(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    for name, target, seed, score in [
+        ("traced-devign-seed43", "traced-devign", "43", 65.14),
+        ("traced-devign-seed44", "traced-devign", "44", 65.86),
+        ("unixcoder-reveal-seed42", "unixcoder-reveal", "42", 44.125),
+        ("unixcoder-reveal-seed43", "unixcoder-reveal", "43", 44.96),
+    ]:
+        run = runs / name
+        run.mkdir(parents=True)
+        (run / "result.json").write_text(json.dumps({"target": target, "seeds": {seed: score}}))
+
+    reproductions = tmp_path / "reproductions.yaml"
+    reproductions.write_text(
+        yaml.safe_dump(
+            [
+                {"target": "traced-d2a", "seeds": {42: 60.7}, "explanation": None, "used_in_results": False},
+                {
+                    "target": "traced-devign",
+                    "seeds": {42: 64.6},
+                    "explanation": "docs/decisions/x.md",
+                    "used_in_results": True,
+                },
+                {"target": "unixcoder-d2a", "seeds": {42: 60.4}, "explanation": None, "used_in_results": False},
+            ],
+            sort_keys=False,
+        )
+    )
+    output = tmp_path / "inputs.yaml"
+    command = [sys.executable, COLLECT, "--runs", runs, "--output", output, "--reproductions", reproductions]
+    subprocess.run(command, check=True)
+
+    expected = [
+        {"target": "traced-d2a", "seeds": {42: 60.7}, "explanation": None, "used_in_results": False},
+        {
+            "target": "traced-devign",
+            "seeds": {43: 65.1, 44: 65.9},
+            "explanation": "docs/decisions/x.md",
+            "used_in_results": True,
+        },
+        {"target": "unixcoder-d2a", "seeds": {42: 60.4}, "explanation": None, "used_in_results": False},
+        {"target": "unixcoder-reveal", "seeds": {42: 44.1, 43: 45.0}, "explanation": None, "used_in_results": False},
+    ]
+    assert yaml.safe_load(reproductions.read_text()) == expected
+    first_pass = reproductions.read_text()
+    subprocess.run(command, check=True)
+    assert reproductions.read_text() == first_pass
+
+    inputs = {row["target"]: row for row in yaml.safe_load(output.read_text())}
+    assert inputs["traced-devign"]["seeds"] == {43: 65.14, 44: 65.86}
+    assert inputs["unixcoder-reveal"]["seeds"] == {42: 44.125, 43: 44.96}
+
+    fresh = tmp_path / "fresh_reproductions.yaml"
+    subprocess.run([sys.executable, COLLECT, "--runs", runs, "--output", output, "--reproductions", fresh], check=True)
+    assert yaml.safe_load(fresh.read_text()) == [
+        {"target": "traced-devign", "seeds": {43: 65.1, 44: 65.9}, "explanation": None, "used_in_results": False},
+        {"target": "unixcoder-reveal", "seeds": {42: 44.1, 43: 45.0}, "explanation": None, "used_in_results": False},
+    ]
+
+
+def test_collect_without_reproductions_flag_leaves_docs_untouched(tmp_path: Path) -> None:
+    docs_reproductions = ROOT / "docs/reproductions.yaml"
+    before_text = docs_reproductions.read_text()
+    before_mtime = docs_reproductions.stat().st_mtime_ns
+
+    run = tmp_path / "traced-devign-seed43"
+    run.mkdir()
+    (run / "result.json").write_text(json.dumps({"target": "traced-devign", "seeds": {"43": 70.0}}))
+    output = tmp_path / "inputs.yaml"
+
+    subprocess.run([sys.executable, COLLECT, "--runs", tmp_path, "--output", output], check=True)
+    assert docs_reproductions.read_text() == before_text
+    assert docs_reproductions.stat().st_mtime_ns == before_mtime
