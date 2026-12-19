@@ -20,13 +20,13 @@ Fixpoint trains code models on facts from sound static analyzers (Frama-C Eva, W
 
 ## Roles (designed to keep Claude usage low)
 - Claude Code: orchestrator. Writes task specs with acceptance tests, owns architecture, interfaces and AGENTS.md, gives the final review on high-risk changes, implements only tasks marked agent: claude.
-- Codex (newest model, high reasoning effort): default implementer; reviewer of Gemini's work.
-- Gemini (run through the Antigravity CLI, `agy`): implementer for low-risk tasks; first-pass reviewer of every change; whole-repo audit at milestone ends.
+- Codex: no longer available (2026-12-19); `CODEX_AVAILABLE=0` in configs/agents.env makes the scripts refuse it.
+- Gemini (run through the Antigravity CLI, `agy`): default implementer; first-pass reviewer of every change it did not write; whole-repo audit at milestone ends.
 - The human: decides, merges, runs anything on the cluster, owns credentials.
 
 ## Risk levels (set in each task's front matter)
-- risk: high = anything that can change a fact, a label, a score or a comparison: src/fixpoint/ (facts, tasks, scoring, values, extraction), frama_c/, environments/static_facts/, scripts/make_tasks.sh, decontamination code, code-bench/benchmarks/ and code-bench/approach/ scorers, training/*.toml, experiments/*/ configs and group.yaml, scripts/fairness/, docs/preregistration/, results tables in READMEs and reports. Reviewed by the other non-Claude agent, then by Claude.
-- risk: low = everything else (agent scripts, dashboard UI, docs other than preregistrations and decisions, refactors without behavior change). Reviewed by the other non-Claude agent only; Claude reviews only if reviewers disagree or CI fails twice.
+- risk: high = anything that can change a fact, a label, a score or a comparison: src/fixpoint/ (facts, tasks, scoring, values, extraction), frama_c/, environments/static_facts/, scripts/make_tasks.sh, decontamination code, code-bench/benchmarks/ and code-bench/approach/ scorers, training/*.toml, experiments/*/ configs and group.yaml, scripts/fairness/, docs/preregistration/, results tables in READMEs and reports. Reviewed by the other non-Claude agent, then by Claude (Gemini's work: by Claude; Claude's work: by Gemini, while Codex is unavailable).
+- risk: low = everything else (agent scripts, dashboard UI, docs other than preregistrations and decisions, refactors without behavior change). Reviewed by the other non-Claude agent only (Claude reviews Gemini's work while Codex is unavailable), and by Claude if reviewers disagree or CI fails twice.
 - Unknown risk counts as high.
 
 ## Workflow
