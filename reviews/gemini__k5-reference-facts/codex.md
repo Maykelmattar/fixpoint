@@ -1,5 +1,5 @@
-Reviewed: 9503e959181271dad5e8d4381a67efdf32f0a40d
-VERDICT: REQUEST_CHANGES
+Reviewed: 8114531bba2dba8870d6f3b2b3348b11a204bc44
+VERDICT: APPROVE
 
-- **major** — `docs/decisions/2026-12-19-k5-reference-facts.md:19` — The Accelerate configuration does not override the script’s `argparse` default. Without an explicit `--gradient_accumulation_steps 64`, `run_pretrain_traced.py:193-195,214` computes a batch of 16 and a step cap of 75,830 for ten unpacked epochs, even when DeepSpeed is configured separately for accumulation 64. Mark the published script argument unresolved, distinguish DeepSpeed accumulation from script accounting, and retain 1,024/1,190 as an explicitly assumed Fixpoint budget. Update the dependent claims on lines 23–24, 56 and 92. [Accelerate 0.14.0 DeepSpeed configuration](https://huggingface.co/docs/accelerate/v0.14.0/usage_guides/deepspeed)
-- **minor** — `docs/decisions/2026-12-19-k5-reference-facts.md:85` — The stated upper bound of `<= 1.24B` rounds down from 1,242,306,560 tokens. A full-length corpus would exceed the stated cap. Use `~1.24B` or the exact upper bound throughout, including lines 28 and 55.
+- **minor** `docs/decisions/2026-12-19-k5-reference-facts.md:19` — The reference table still marks accumulation 64 as confirmed and claims it overrides the script’s CLI default, contradicting the correction at line 99. Someone copying the table into an experiment configuration could mistake the script argument for a verified setting. Incorporate the correction directly into the table and corresponding derivations.
+- **minor** `docs/decisions/2026-12-19-k5-reference-facts.md:100` — The 1,190-update estimate assumes partial gradient accumulation is flushed at every epoch boundary. Continuous accumulation over 75,830 micro-batches yields 1,184 complete updates, or 1,185 with a final flush. Explicitly document the per-epoch flush assumption and retain 1,190 as Fixpoint’s chosen budget.
