@@ -275,105 +275,125 @@ reproduction_targets:
   model: TRACED
   metric: Acc
   published: 62.1
-  source: PLAN.md Phase 1
+  source: code-bench/README.md published/reproduction table
 - id: unixcoder-d2a
   benchmark: D2A
   model: UniXcoder
   metric: Acc
   published: 61.2
-  source: PLAN.md Phase 1
+  source: code-bench/README.md published/reproduction table
 - id: codebert-d2a
   benchmark: D2A
   model: CodeBERT
   metric: Acc
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+  published: 59.2
+  source: TRACED (ICSE 2024) Table 4
 - id: graphcodebert-d2a
   benchmark: D2A
   model: GraphCodeBERT
   metric: Acc
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+  published: 61.0
+  source: TRACED (ICSE 2024) Table 4
 - id: traced-devign
   benchmark: Devign
   model: TRACED
   metric: Acc
   published: 65.9
-  source: PLAN.md Phase 1
+  source: code-bench/README.md published/reproduction table
 - id: unixcoder-devign
   benchmark: Devign
   model: UniXcoder
   metric: Acc
   published: 65.3
-  source: PLAN.md Phase 1
+  source: code-bench/README.md published/reproduction table
 - id: codebert-devign
   benchmark: Devign
   model: CodeBERT
   metric: Acc
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+  published: 63.4
+  source: TRACED (ICSE 2024) Table 4
 - id: graphcodebert-devign
   benchmark: Devign
   model: GraphCodeBERT
   metric: Acc
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+  published: 62.9
+  source: TRACED (ICSE 2024) Table 4
 - id: traced-reveal
   benchmark: ReVeal
   model: TRACED
   metric: F1
   published: 50.4
-  source: PLAN.md Phase 1
+  source: TRACED (ICSE 2024) Table 4
+- id: traced-reveal-full
+  benchmark: ReVeal (full train, diagnostic)
+  model: TRACED
+  metric: F1
+  published: 50.4
+  source: TRACED (ICSE 2024) Table 4
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: unixcoder-reveal
   benchmark: ReVeal
   model: UniXcoder
   metric: F1
   published: 47.4
-  source: PLAN.md Phase 1
+  source: TRACED (ICSE 2024) Table 4
+- id: unixcoder-reveal-full
+  benchmark: ReVeal (full train, diagnostic)
+  model: UniXcoder
+  metric: F1
+  published: 47.4
+  source: TRACED (ICSE 2024) Table 4
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: codebert-reveal
   benchmark: ReVeal
   model: CodeBERT
   metric: F1
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+  published: 47.3
+  source: TRACED (ICSE 2024) Table 4
+- id: codebert-reveal-full
+  benchmark: ReVeal (full train, diagnostic)
+  model: CodeBERT
+  metric: F1
+  published: 47.3
+  source: TRACED (ICSE 2024) Table 4
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: graphcodebert-reveal
   benchmark: ReVeal
   model: GraphCodeBERT
   metric: F1
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
-- id: traced-poj-104
+  published: 46.6
+  source: TRACED (ICSE 2024) Table 4
+- id: graphcodebert-reveal-full
+  benchmark: ReVeal (full train, diagnostic)
+  model: GraphCodeBERT
+  metric: F1
+  published: 46.6
+  source: TRACED (ICSE 2024) Table 4
+  note: Diagnostic only; paper used an unreleased validation split.
+- id: traced-poj104
   benchmark: POJ-104
   model: TRACED
   metric: MAP@R
   published: 91.2
-  source: PLAN.md Phase 1
-- id: unixcoder-poj-104
+  source: code-bench/README.md published/reproduction table
+- id: unixcoder-poj104
   benchmark: POJ-104
   model: UniXcoder
   metric: MAP@R
   published: 89.5
-  source: PLAN.md Phase 1
-- id: codebert-poj-104
+  source: code-bench/README.md published/reproduction table
+- id: codebert-poj104
   benchmark: POJ-104
   model: CodeBERT
   metric: MAP@R
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
-- id: graphcodebert-poj-104
+  published: 82.7
+  source: TRACED (ICSE 2024) Table 4
+- id: graphcodebert-poj104
   benchmark: POJ-104
   model: GraphCodeBERT
   metric: MAP@R
-  published: null
-  source: PLAN.md Phase 1
-  note: Refer to CodeXGLUE and TRACED. Number unspecified.
+  published: 86.7
+  source: TRACED (ICSE 2024) Table 4
 - id: traced-codenet
   benchmark: CodeNet
   model: TRACED

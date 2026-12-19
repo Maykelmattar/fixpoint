@@ -28,6 +28,19 @@ def test_sampling_floor() -> None:
     floor = runpy.run_path(str(ANALYSIS))["sampling_floor"]
     assert floor(2732, 0.65, "Acc") == pytest.approx(0.00912536728)
     assert floor(4535, 0.451, "F1") == pytest.approx(0.02156715458)
+    assert floor(12, 0.016, "P-C") == pytest.approx(sqrt(0.016 * 0.984 / 12))
+    assert floor(12000, 0.9, "MAP@R") is None
+
+
+def test_power_analysis_accepts_mapr_and_pc(tmp_path: Path) -> None:
+    inputs = tmp_path / "inputs.yaml"
+    inputs.write_text(yaml.safe_dump([
+        {"target": "unixcoder-poj104", "n_test": 12000, "metric": "MAP@R", "seeds": {42: 89.5}},
+        {"target": "unixcoder-primevul-pc", "n_test": 12, "metric": "P-C", "seeds": {42: 1.6}},
+    ]))
+    output = subprocess.check_output([sys.executable, ANALYSIS, inputs], text=True)
+    assert "no closed-form floor" in output
+    assert "| unixcoder-primevul-pc | 12 | P-C |" in output
 
 
 def test_seed_42_inputs(tmp_path) -> None:

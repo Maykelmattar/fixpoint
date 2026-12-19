@@ -58,6 +58,7 @@ ReVeal trains on a smaller train split than the paper (see the validation split 
 
 Deviations and gaps:
 - **ReVeal validation split.** TRACED released only train and test. `prepare_data.py` carves a stratified 2,268-row validation set (the paper's size) from train with seed 42, so we train on 13,599 rows instead of 15,867.
+- **ReVeal full-train diagnostic run.** The opt-in `REVEAL_SPLIT=full` path trains on all 15,867 released train rows for five epochs and keeps the final checkpoint with no checkpoint selection. It predicts on the test split after training. The paper selected on an unreleased 2,268-row validation split (TRACED Table 2), so this run does not reproduce TRACED. It shows the effect of the 2,268 rows our carved split removes from training; its numbers are never used as results (`used_in_results: false`). The default carved run is unchanged.
 - **Execution estimation.** The CodeNet execution-estimation data (path and value prediction) and its fine-tuning script are not in TRACED's release. That task has to be regenerated with TRACED's tracer (`third_party/TRACED_ICSE_24/tracer`, marked work-in-progress by the authors).
 - **Encoder families.** TRACED's scripts load RoBERTa-family encoders only (TRACED, UniXcoder, CodeBERT, GraphCodeBERT). Its CodeT5 and PLBART rows came from other code.
 

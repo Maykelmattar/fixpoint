@@ -2,12 +2,12 @@
 # Download TRACED's release (fine-tuning data + pre-trained checkpoint, 246 MB, from the
 # Google Drive link in its README) and lay it out under data/traced/ for benchmarks/traced.
 # The LLM benchmarks and SWE-bench fetch their own data from Hugging Face on first use.
-# Usage: fetch_data.sh [traced] [primevul] (default: traced). PrimeVul is described below.
+# Usage: fetch_data.sh [traced] [traced-full] [primevul] (default: traced).
 set -euo pipefail
 
 targets=${*:-traced}
 for target in $targets; do
-  [[ $target == traced || $target == primevul ]] || { echo "Unknown fetch target: $target" >&2; exit 2; }
+  [[ $target == traced || $target == traced-full || $target == primevul ]] || { echo "Unknown fetch target: $target" >&2; exit 2; }
 done
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +22,10 @@ if [[ " $targets " == *" traced "* && ! -d $release ]]; then
 fi
 if [[ " $targets " == *" traced "* ]]; then
   python3 -I "$root/benchmarks/traced/prepare_data.py" --release "$release" --out "$root/data/traced"
+fi
+if [[ " $targets " == *" traced-full "* ]]; then
+  [[ -d $release ]] || { echo "Fetch traced data first" >&2; exit 1; }
+  python3 -I "$root/benchmarks/traced/prepare_data.py" --release "$release" --out "$root/data/traced-full" --reveal-full
 fi
 
 # PrimeVul, original release used in the paper (Google Drive folder 19iLaNDS0z99N8kB_jBRTmDLehwZBolMY, linked as
