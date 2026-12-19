@@ -2,11 +2,12 @@
   "seed": 0,
   "requested": 100,
   "sampled": 100,
-  "timeout": 60.0,
+  "timeout": 60,
   "counts": {
     "traced_ok": 81,
     "compile_fail": 0,
-    "timeout": 10,
+    "truncated": 10,
+    "timeout": 0,
     "runtime_error": 1,
     "output_mismatch": 8
   },
@@ -41,7 +42,7 @@
     {
       "problem_id": "p00752",
       "submission_id": "s960301093",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -86,7 +87,7 @@
     {
       "problem_id": "p00829",
       "submission_id": "s890866214",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -113,7 +114,7 @@
     {
       "problem_id": "p03117",
       "submission_id": "s365427967",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -140,7 +141,7 @@
     {
       "problem_id": "p03806",
       "submission_id": "s479957290",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -338,7 +339,7 @@
     {
       "problem_id": "p01767",
       "submission_id": "s273376504",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -347,7 +348,7 @@
     {
       "problem_id": "p04022",
       "submission_id": "s661383493",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -518,7 +519,7 @@
     {
       "problem_id": "p00950",
       "submission_id": "s637948149",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -581,7 +582,7 @@
     {
       "problem_id": "p00236",
       "submission_id": "s238615802",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -671,7 +672,7 @@
     {
       "problem_id": "p00893",
       "submission_id": "s741438337",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,
@@ -824,7 +825,7 @@
     {
       "problem_id": "p03123",
       "submission_id": "s140612116",
-      "status": "timeout",
+      "status": "truncated",
       "backend": "gdb",
       "exit_code": null,
       "steps": 10000,

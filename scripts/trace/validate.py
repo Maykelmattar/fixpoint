@@ -29,7 +29,7 @@ def validate(root: Path, inputs: Path, n: int, seed: int, timeout: float) -> dic
     problems = sorted(p for p, pair in samples.items() if pair["sample_input"] and pair["sample_output"])
     rng = random.Random(seed)
     rng.shuffle(problems)
-    counts = dict(traced_ok=0, compile_fail=0, timeout=0, runtime_error=0, output_mismatch=0)
+    counts = dict(traced_ok=0, compile_fail=0, truncated=0, timeout=0, runtime_error=0, output_mismatch=0)
     runs = []
     for problem in problems:
         if len(runs) == n:
@@ -61,7 +61,7 @@ def main() -> None:
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("-n", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--timeout", type=float, default=10)
+    parser.add_argument("--timeout", type=float, default=60)
     args = parser.parse_args()
     summary = validate(args.codenet, args.inputs, args.n, args.seed, args.timeout)
     if not summary["sampled"]:

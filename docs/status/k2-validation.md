@@ -1,11 +1,11 @@
 # K2 validation: the gdb tracer on 100 CodeNet programs (2026-12-19)
 
-**Result:**
-- 89 of the 100 sampled programs give a complete trace (81 `traced_ok` and 8 `output_mismatch`).
-- Every one of the 89 prints the same stdout, with the same exit status, as the same build run natively.
-- The other 11 are 10 executions longer than the 10,000-step cap and 1 program that also crashes natively.
-- The task's target of at least 90% is narrowly missed at the step cap. Keeping step-capped traces truncated would give
-  99 of 100. That is a decision for the human (below).
+**Result:** 99 of the 100 sampled programs give a usable trace, above the task's 90% target.
+- 89 are complete (81 `traced_ok` and 8 `output_mismatch`). Each prints the same stdout, with the same exit status,
+  as the same build run natively.
+- 10 are `truncated`: they run past the 10,000-step cap and keep their first 10,000 steps (human decision,
+  2026-12-19).
+- 1 program also crashes natively.
 
 What was checked:
 - **Output and exit status** against a native run.
@@ -22,7 +22,7 @@ Variable values were not compared against an independent tracer.
   - Only metadata and C submissions were extracted: 3,366 problems, 754,058 files.
   - The data lives outside the repository and is not committed.
 - **Inputs:** TRACED's `tracer/all_input_output.json` (3,999 problems), first sample pair.
-- **Tracer:** the version after PR 20, which reads every DWARF line row. Run locally with GCC 15.2 and gdb 17.1.
+- **Tracer:** the version after PR 20, which reads every DWARF line row, with step-capped runs kept as `truncated`. Run locally with GCC 15.2 and gdb 17.1.
 - **Command:** `scripts/trace/validate.py --codenet <extract>/Project_CodeNet --inputs code-bench/third_party/TRACED_ICSE_24/tracer/all_input_output.json -n 100 --seed 0 --timeout 60`.
   The summary is in `docs/status/k2-validation.json`.
 
@@ -32,12 +32,13 @@ Variable values were not compared against an independent tracer.
 | --- | --- | --- |
 | traced_ok | 81 | |
 | output_mismatch | 8 | Same stdout as the identical build run natively. Four are float format or precision (p00370, p02291, p02705, p01730); one is a trailing space (p02954); one is a construction problem with many valid outputs (p03402). Two come from TRACED's sample file: p01643's "input" is the placeholder `n k\na`, and p00505 prints the same (different) answer natively too |
-| timeout | 10 | All hit the 10,000-step cap. Each finishes natively in under 0.03 s |
+| truncated | 10 | Each reaches the 10,000-step cap and keeps those steps; each finishes natively in under 0.03 s |
+| timeout | 0 | |
 | runtime_error | 1 | p03334 segfaults natively too: its stack use exceeds the default 8 MB limit |
 | compile_fail | 0 | `-fpermissive` accepts CodeNet's missing includes |
 
-At the CLI default of 10 s, the counts were 79, 7, 13, 1 and 0. Each gdb stop costs about 1 to 30 ms, so the 10 s
-budget, not the step cap, ends some runs. For data generation, use about 60 s so that the step cap decides.
+With the earlier 10 s default, the budget (13 timeouts), not the step cap, ended some runs: each gdb stop costs about
+1 to 30 ms. The default is now 60 s, so the step cap decides.
 
 ## Loop coverage against gcov
 
@@ -54,8 +55,5 @@ has visits to that line.
 - **Output matching** for TRACED-style labels needs the judges' rules: float tolerance and trailing whitespace. Only
   checking against our own native run is exact. Problems with many valid outputs, or with placeholder samples, cannot
   be checked against the sample output at all.
-- **Decision for the human:** long executions (10 of 100) currently produce no trace. TRACED's maximum length of 1,024
-  tokens only ever shows a prefix of a trace, so keeping step-capped traces truncated, with the truncation recorded,
-  would lose nothing a model sees. This would be a small tracer change (keep the steps and mark the status).
-  Truncated traces have no gcov branch coverage (it is collected only on a normal exit), so they cannot label a line
-  as unexecuted.
+- **Truncated traces** (10 of 100) have no exit code, output check or gcov branch coverage, so they cannot label a
+  line as unexecuted. TRACED's 1,024-token inputs only show a prefix of a trace anyway.
