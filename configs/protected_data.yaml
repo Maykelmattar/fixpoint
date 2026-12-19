@@ -12,6 +12,7 @@ benchmark_test:
   - "**/clone/test*"                  # POJ-104: clone/test.jsonl
   - "**/poj*104/**/test*"
   - "**/primevul/**/*test*"
+  - "**/primevul*test*"
   # LLM benchmarks: every item is test data
   - "**/cruxeval*"                   # directories and flat files (cruxeval/, cruxeval.jsonl, cruxeval-x/)
   - "**/cruxeval*/**"
@@ -27,6 +28,8 @@ benchmark_test:
   - "**/swe*bench*/**"
   - "**/core*bench*"                  # CoRe (added after K1)
   - "**/core*bench*/**"
+  - "**/core/**/test*"
+  - "**/core_*test*"
   - "**/sv*trusteval*"                # SV-TrustEval-C (added after K1)
   - "**/sv*trusteval*/**"
   # Our own held-out evaluation split

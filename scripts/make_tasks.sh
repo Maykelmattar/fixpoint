@@ -3,6 +3,8 @@
 # projects for evaluation so it measures transfer to code the model never trained on.
 #   scripts/make_tasks.sh                      # eval projects: 2048 semver khash
 #   EVAL_PROJECTS="2048 jsmn" MAX_PER_FAMILY=100 scripts/make_tasks.sh
+# For balanced training data, add --balance 0.6 to the train command below.
+# This caps yes/no and pair answer shares and writes tasks/train.balance.json.
 # FIXPOINT is the CLI to call (the analyzers image sets it to its own; default: uv run fixpoint).
 set -euo pipefail
 read -ra fixpoint <<< "${FIXPOINT:-uv run fixpoint}"

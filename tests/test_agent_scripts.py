@@ -37,6 +37,17 @@ def test_ci_test_job_has_full_history() -> None:
         ("tests/fixtures/data/x.json", True),
         ("docs/outputs/x.json", True),
         ("data/x.json", False),
+        ("src/fixpoint/tokenizer.py", True),
+        ("docs/decisions/2026-12-20-token-budget.md", True),
+        ("configs/hf_token.txt", False),
+        ("keys/api-token", False),
+        ("deploy/github.token", False),
+        ("docs/api_key.txt", False),
+        ("tests/fixtures/private.PEM", False),
+        ("deploy/server.key", False),
+        ("keys/id_rsa", False),
+        ("keys/id_ed25519.backup", False),
+        ("docs/keyboard.md", True),
     ],
 )
 def test_guard_staged(repo: Path, path: str, allowed: bool) -> None:

@@ -93,14 +93,18 @@ def can_fetch(repo: Path, fixture: bool) -> bool:
 def base_ref(repo: Path, base: str, fetch: bool, fixture: bool) -> str | None:
     remote = f"refs/remotes/origin/{base}"
     local = f"refs/heads/{base}"
-    if exists(repo, remote):
-        return remote
-    if fetch and can_fetch(repo, fixture):
+    # Offline fixtures without an origin supply their own refs. A configured
+    # origin must refresh successfully, even when a tracking ref already exists.
+    if fetch and (not fixture or "origin" in git(repo, "remote").splitlines()):
+        if not can_fetch(repo, fixture):
+            return None
         try:
             git(repo, "fetch", "origin", f"+{local}:{remote}")
             return remote
         except subprocess.CalledProcessError:
-            pass
+            return None
+    if exists(repo, remote):
+        return remote
     return local if exists(repo, local) else None
 
 
@@ -217,15 +221,64 @@ def arm_config(root: Path, directory: Path, arm: dict) -> dict | None:
     return settings
 
 
-def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -> dict:
+def training_configs(root: Path) -> dict[str, dict]:
+    configs = {}
+    for path in sorted(root.glob("training/*.toml")):
+        settings = tomllib.loads(checked_path(root, path).read_text())
+        if not isinstance(settings.get("data", {}), dict):
+            raise ValueError(f"Expected a mapping for data in {path.name}")
+        configs[path.relative_to(root).as_posix()] = settings
+    return configs
+
+
+def training_paths(settings: dict) -> list[str]:
+    try:
+        sources = settings.get("orchestrator", {}).get("train", {}).get("source", [])
+        if not isinstance(sources, list):
+            raise ValueError("Expected a list for orchestrator.train.source")
+        paths = []
+        for source in sources:
+            taskset = source.get("env", {}).get("taskset", {})
+            # StaticFactsConfig defaults to the held-out 2048 tasks.
+            path = taskset.get("tasks_path", "tasks/tasks.jsonl")
+            if not isinstance(path, str):
+                raise ValueError("Expected a string for tasks_path")
+            paths.append(path)
+        return paths
+    except AttributeError as exc:
+        raise ValueError("Expected mappings in training source configuration") from exc
+
+
+def data_state(root: Path, settings: dict) -> dict:
     data = settings.get("data", {})
     manifest = data.get("manifest")
     log = data.get("decontamination_log")
-    entries = []
+    entries = training_paths(settings)
     manifest_path = checked_path(root, root / normalized_name(manifest)) if manifest else None
     if manifest_path and manifest_path.is_file():
         lines = manifest_path.read_text().splitlines()
-        entries = [entry for line in lines if (entry := line.partition("#")[0].strip())]
+        entries.extend(entry for line in lines if (entry := line.partition("#")[0].strip()))
+    return {
+        "manifest": manifest,
+        "missing": bool(manifest_path and not manifest_path.is_file()),
+        "entries": entries,
+        "decontamination_log": log,
+        "logged": bool(log and checked_path(root, root / normalized_name(log)).is_file()),
+    }
+
+
+def collect_inputs(root: Path, groups: list, link: str = "") -> list[dict]:
+    inputs = [
+        {"subject": f"{group['id']} / {arm['name']}", "link": group["link"], **arm["data"]}
+        for group in groups
+        for arm in group["arms"]
+    ]
+    for path, settings in training_configs(root).items():
+        inputs.append({"subject": path, "link": link or path, **data_state(root, settings)})
+    return inputs
+
+
+def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -> dict:
     metrics = defaultdict(list)
     for seed in seeds:
         result = files.get(str(seed), {})
@@ -235,11 +288,7 @@ def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -
     return {
         "name": arm["name"],
         "split": settings.get("selection", {}).get("split", ""),
-        "manifest": manifest,
-        "missing": bool(manifest_path and not manifest_path.is_file()),
-        "entries": entries,
-        "decontamination_log": log,
-        "logged": bool(log and checked_path(root, root / normalized_name(log)).is_file()),
+        "data": data_state(root, settings),
         "metrics": dict(metrics),
         "complete": all(str(seed) in files for seed in seeds),
         "done": sum(str(seed) in files for seed in seeds),
@@ -254,13 +303,24 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
         config = group_config(path)
         files = defaultdict(dict)
         splits = set()
+        seeds = config.get("seeds", [])
+        declared_seeds = {str(seed) for seed in seeds}
+        declared_arms = {arm["name"] for arm in config.get("arms", [])}
+        unexpected_results = []
         for file in sorted((directory / "results").glob("*.json")):
             result = json.loads(file.read_text())
+            if (
+                not isinstance(result, dict)
+                or not isinstance(result.get("metrics", {}), dict)
+                or not isinstance(result.get("split"), (str, type(None)))
+            ):
+                raise ValueError(f"malformed result {file.name}")
             splits.add(result.get("split"))
             arm_name, marker, seed = file.stem.rpartition("-seed")
+            if not marker or arm_name not in declared_arms or seed not in declared_seeds:
+                unexpected_results.append(file.name)
             if marker:
                 files[arm_name][seed] = result
-        seeds = config.get("seeds", [])
         arms = []
         missing_configs = []
         for arm in config.get("arms", []):
@@ -282,6 +342,7 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
                 "arms": arms,
                 "seeds": seeds,
                 "splits": splits,
+                "unexpected_results": unexpected_results,
                 "gate": config.get("gate"),
                 "registered": date,
                 "errors": errors,
@@ -325,14 +386,15 @@ def snapshot(repo: Path, ref: str, dest: Path) -> None:
     for path in filter(None, files.split("\0")):
         if path.endswith((".yaml", ".yml", ".toml", ".json", ".md")):
             copy(path)
+    configs = list(training_configs(dest).values())
     for group in dest.glob("experiments/*/group.yaml"):
         for arm in group_config(group).get("arms", []):
-            config = arm_config(dest, group.parent, arm) or {}
-            for key in ("manifest", "decontamination_log"):
-                name = config.get("data", {}).get(key)
-                if not name:
-                    continue
-                name = normalized_name(name)
+            configs.append(arm_config(dest, group.parent, arm) or {})
+    for config in configs:
+        data = config.get("data", {})
+        for key in ("manifest", "decontamination_log"):
+            if data.get(key):
+                name = normalized_name(data[key])
                 if exists(repo, f"{ref}:{name}"):
                     copy(name)
 
@@ -359,6 +421,7 @@ def pr_checks(
             snapshot(repo, commit, root)
             groups = collect_groups(root, repo, checker, commit, pr["url"])
             state = {"groups": groups, "checker": True, "protected_data": protected_data(repo)}
+            state["inputs"] = collect_inputs(root, groups, pr["url"])
             return drift.fairness(state) + drift.data(state)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, yaml.YAMLError) as exc:
         return [drift.DriftItem("availability", "amber", head, pr["url"], f"PR checks unavailable: {exc}")]
@@ -484,6 +547,7 @@ def collect(repo: Path, args: argparse.Namespace) -> dict:
     checker = group_checker(repo)
     records = {r["target"]: r for r in read_yaml(repo / "docs/reproductions.yaml", [])}
     reproductions = [drift.summarize(t, records.get(t["id"], {})) for t in plan.get("reproduction_targets", [])]
+    groups = collect_groups(repo, repo, checker)
     state = {
         "plan": plan,
         "tasks": work,
@@ -491,16 +555,16 @@ def collect(repo: Path, args: argparse.Namespace) -> dict:
         "checker": bool(checker),
         "reproductions": reproductions,
         "protected_data": protected_data(repo),
-        "groups": collect_groups(repo, repo, checker),
+        "groups": groups,
+        "inputs": collect_inputs(repo, groups),
     }
     rules = [drift.results, drift.fairness, drift.data, drift.protocol, drift.reproduction, drift.scope, drift.schedule]
     items = [item for rule in rules for item in rule(state)]
     data_paths = {
-        normalized_name(arm[key])
-        for group in state["groups"]
-        for arm in group["arms"]
+        normalized_name(source[key])
+        for source in state["inputs"]
         for key in ("manifest", "decontamination_log")
-        if arm[key]
+        if source[key]
     }
     for pr in prs:
         items.extend(pr_checks(repo, pr, checker, fixture, data_paths))

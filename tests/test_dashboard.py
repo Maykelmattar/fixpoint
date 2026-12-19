@@ -681,3 +681,145 @@ def test_trailing_globstar_matches_bare_directory() -> None:
     assert matches("data/nginx", "**/nginx*/**")
     assert matches("targets/oscs/khash/a.c", "**/khash/**")
     assert not matches("targets/oscs/khash_other/main.c", "**/khash/**")
+
+
+
+@pytest.mark.parametrize("payload", ["null", "[]", '{"metrics": null}', '{"split": {}}'])
+def test_malformed_result_does_not_hide_next_pr(repo: Path, payload: str) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "switch", "-qc", "codex/bad")
+    group(repo)
+    path = "experiments/E2/results/control-seed42.json"
+    write(repo, path, payload)
+    bad = finish_pr(repo, path, head="codex/bad")
+    git(repo, "update-ref", "refs/pull/2/head", bad["headRefOid"])
+    bad.update(number=2, url="https://example.org/pr/2")
+    dashboard = build(repo, bad)
+    assert fires(dashboard, "availability", "amber")["link"] == bad["url"]
+
+
+@pytest.mark.parametrize("arm", [False, True], ids=["training", "arm"])
+@pytest.mark.parametrize("tasks_path", ["/fixpoint/tasks/eval.jsonl", None, "/fixpoint/tasks/train.jsonl"])
+def test_training_sources(repo: Path, arm: bool, tasks_path: str | None) -> None:
+    rl = (ROOT / "training/rl.toml").read_text()
+    setting = 'env.taskset.tasks_path = "/fixpoint/tasks/train.jsonl"'
+    rl = rl.replace(setting, f'env.taskset.tasks_path = "{tasks_path}"' if tasks_path else "")
+    rl += '\n[data]\ndecontamination_log = "logs/clean.txt"\n'
+    path = "training/rl.toml"
+    if arm:
+        group(repo)
+        group_file = repo / "experiments/E2/group.yaml"
+        group_file.write_text(group_file.read_text().replace("control.yaml", "control.toml"))
+        path = "experiments/E2/configs/control.toml"
+    write(repo, path, rl)
+    write(repo, "logs/clean.txt", "clean")
+    dashboard = build(repo)
+    if tasks_path == "/fixpoint/tasks/train.jsonl":
+        # The evaluation source still reads eval.jsonl.
+        assert not items(dashboard, "data")
+        (repo / "logs/clean.txt").unlink()
+        assert "Missing decontamination log" in fires(build(repo), "data")["reason"]
+    else:
+        assert len(items(dashboard, "data")) == 1
+        assert (tasks_path or "tasks/tasks.jsonl") in fires(dashboard, "data")["reason"]
+
+
+def test_pr_training_sources(repo: Path) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    path = "training/other.toml"
+    source = '[[orchestrator.train.source]]\nenv.taskset.id = "static-facts"\n'
+    train = source + 'env.taskset.tasks_path = "tasks/train.jsonl"\n'
+    write(repo, path, '[data]\ndecontamination_log = "./logs/clean.txt"\n' + train)
+    write(repo, "logs/clean.txt", "clean")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Training source")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    with (repo / path).open("a") as stream:
+        stream.write(source)
+    dashboard = build(repo, finish_pr(repo, path))
+    assert not items(dashboard, "availability")
+    assert len(items(dashboard, "data")) == 1
+    item = fires(dashboard, "data")
+    assert "tasks/tasks.jsonl" in item["reason"] and item["link"] == PR["url"]
+    git(repo, "switch", "-qc", "codex/delete-log")
+    (repo / "logs/clean.txt").unlink()
+    dashboard = build(repo, finish_pr(repo, "logs/clean.txt", head="codex/delete-log"))
+    item = fires(dashboard, "data")
+    assert item["reason"] == "Missing decontamination log" and item["link"] == PR["url"]
+
+
+@pytest.mark.parametrize("extra", ["arm", "seed", "unequal"])
+def test_undeclared_results_block_gate(repo: Path, extra: str) -> None:
+    group(repo, gate=dict(metric="acc", arm="fixpoint", baseline="control", min_delta=0))
+    for seed in [42, 43]:
+        result(repo, "fixpoint", seed, 0.6)
+        result(repo, "control", seed, 0.5)
+    if extra == "arm":
+        result(repo, "other", 42, 0.5)
+        unexpected = "other-seed42.json"
+    else:
+        if extra == "seed":
+            result(repo, "fixpoint", 44, 0)
+        result(repo, "control", 44, 1)
+        unexpected = "control-seed44.json"
+    dashboard = build(repo)
+    assert any(unexpected in i["reason"] and i["severity"] == "red" for i in items(dashboard, "fairness"))
+    if extra == "unequal":
+        assert any("Unequal result counts" in i["reason"] for i in items(dashboard, "fairness"))
+    assert not items(dashboard, "results")
+    assert next(e for e in dashboard["experiments"] if e["id"] == "E2")["gate"] == "pending"
+
+
+def test_benchmark_gitlink_change(repo: Path) -> None:
+    path = "code-bench/third_party/cruxeval"
+    git(repo, "update-index", "--add", "--cacheinfo", f"160000,{oid(repo)},{path}")
+    git(repo, "commit", "-qm", "Pin benchmark")
+    git(repo, "update-index", "--cacheinfo", f"160000,{oid(repo)},{path}")
+    write(repo, ".gitmodules", "[submodule \"cruxeval\"]\n\tpath = " + path)
+    git(repo, "add", ".gitmodules")
+    diff = subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=repo, text=True)
+    assert set(diff.splitlines()) == {path, ".gitmodules"}
+    risk = subprocess.check_output(
+        [sys.executable, ROOT / "scripts/agents/high_risk_paths.py"], cwd=repo, input=diff, text=True
+    )
+    assert risk.splitlines() == diff.splitlines()
+    pr = dict(PR, files=[{"path": p} for p in diff.splitlines()])
+    violations = items(build(repo, pr), "protocol")
+    for changed in diff.splitlines():
+        assert any(changed in i["reason"] and i["severity"] == "red" for i in violations)
+
+
+def test_core_and_primevul_paths(repo: Path) -> None:
+    group(repo)
+    write(repo, "experiments/E2/configs/control.yaml", "data: {manifest: paths.txt, decontamination_log: log.txt}")
+    write(repo, "log.txt", "clean")
+    protected = ["code-bench/data/CoRe/test.jsonl", "core/c/TEST.csv", "CORE_v2_test.jsonl", "data/primevul_test.jsonl"]
+    allowed = ["CoRe/train.jsonl", "core_v2_train.jsonl", "PrimeVul_train.jsonl", "coreutils/test.jsonl"]
+    write(repo, "paths.txt", "\n".join(protected + allowed))
+    violations = items(build(repo), "data")
+    assert {i["reason"].split(" matches ")[0] for i in violations} == set(protected)
+    assert all(i["severity"] == "red" for i in violations)
+
+
+@pytest.mark.parametrize("scenario", ["refresh", "failed-fetch", "missing-origin-directory"])
+def test_protocol_refreshes_stale_base(repo: Path, scenario: str) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    path = "docs/preregistration/E9.md"
+    stale = oid(repo, "origin/main")
+    write(repo, path, "Recently merged plan")
+    git(repo, "add", path)
+    git(repo, "commit", "-qm", "Register E9")
+    git(repo, "update-ref", "refs/pull/1/head", "HEAD")
+    if scenario == "failed-fetch":
+        git(repo, "branch", "-m", "other")
+    elif scenario == "missing-origin-directory":
+        git(repo, "remote", "set-url", "origin", "./missing.git")
+        git(repo, "update-ref", "refs/remotes/origin/pr/1", "HEAD")
+    pr = dict(PR, number=1, headRefOid=oid(repo), files=[{"path": path}])
+    dashboard = build(repo, pr)
+    assert path in fires(dashboard, "protocol")["reason"]
+    if scenario == "refresh":
+        assert oid(repo, "origin/main") == oid(repo) != stale
+        assert not items(dashboard, "availability")
+    else:
+        assert "history unavailable" in fires(dashboard, "availability", "amber")["reason"].lower()
