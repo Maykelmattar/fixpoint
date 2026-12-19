@@ -29,3 +29,9 @@ VERDICT: REQUEST_CHANGES. Round-2 findings fixed (lists flattened with positions
    negative `targets/oscs/khash_other/main.c`. The same fix lands in the dashboard and high_risk_paths.py on the setup PR.
 2. minor (agree, cheap): `budget_segments` must be a nonempty list of nonempty strings; each protected_data category
    a nonempty list of strings; otherwise ValueError (reported, never a traceback). Tests for both.
+
+## Round 4 (final)
+VERDICT: APPROVE
+Trailing `/**` matches the bare directory; policy files validated; merged with the current setup branch (148 tests).
+Gemini approves (reviewed e764f54). Its two one-line minors (group id from the resolved path; empty protected-data
+globs rejected) are applied in this final commit.

@@ -181,8 +181,8 @@ def check_manifest(root: Path, name: str, protected: Config, report: Report) -> 
     rules = []
     for category in ("benchmark_test", "evaluation_projects"):
         globs = protected.get(category)
-        if not isinstance(globs, list) or not globs or not all(isinstance(glob, str) for glob in globs):
-            raise ValueError(f"expected {category} to be a nonempty list of strings in configs/protected_data.yaml")
+        if not isinstance(globs, list) or not globs or not all(isinstance(glob, str) and glob for glob in globs):
+            raise ValueError(f"expected {category} to be a nonempty list of nonempty strings in configs/protected_data.yaml")
         rules.extend((category, glob, patterns(glob.lower())) for glob in globs)
     with path.open(encoding="utf-8") as manifest:
         for number, line in enumerate(manifest, 1):
@@ -255,7 +255,7 @@ def check_arms(path: Path, group: Config, report: Report) -> None:
 
 
 def inspect_group(path: Path) -> Report:
-    report = Report(path.parent.name)
+    report = Report(path.resolve().parent.name)
     try:
         group = read_config(path)
         report.group_id = group["id"]
