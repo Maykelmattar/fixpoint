@@ -13,6 +13,14 @@ targets=${*:-traced codebench uv}
 has_env() { conda env list | awk '{print $1}' | grep -qx "$1"; }
 
 git -C "$root" submodule update --init
+livecodebench=$root/third_party/LiveCodeBench
+patch=$root/patches/livecodebench-semcoder.patch
+if git -C "$livecodebench" apply --check "$patch"; then
+  git -C "$livecodebench" apply "$patch"
+elif ! git -C "$livecodebench" apply --reverse --check "$patch"; then
+  echo "LiveCodeBench checkout does not match the pinned commit or applied patch" >&2
+  exit 1
+fi
 
 for target in $targets; do
   case $target in

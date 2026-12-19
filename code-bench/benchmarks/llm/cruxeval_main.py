@@ -42,5 +42,9 @@ inference_dir = os.path.abspath(sys.argv[1])
 # main.py imports its siblings, and tasks/ adds ".." to sys.path to find prompts.py.
 os.chdir(inference_dir)
 sys.path.insert(0, inference_dir)
+if os.environ.get("MONOLOGUE") == "1":
+    import cruxeval_semcoder
+
+    cruxeval_semcoder.install(inference_dir)
 sys.argv = [os.path.join(inference_dir, "main.py"), *sys.argv[2:]]
 runpy.run_path(sys.argv[0], run_name="__main__")
