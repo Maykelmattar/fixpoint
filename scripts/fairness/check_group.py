@@ -6,6 +6,7 @@ import fnmatch
 import posixpath
 import sys
 import tomllib
+from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -40,12 +41,15 @@ def read_config(path: Path) -> Config:
     return config
 
 
-def merge(base: Config, overrides: Config) -> None:
+def merge(base: Config, overrides: Config) -> Config:
+    merged = deepcopy(base)
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
-            merge(base[key], value)
+            # A single deepcopy preserves YAML aliases, so replace the overridden branch.
+            merged[key] = merge(base[key], value)
         else:
-            base[key] = value
+            merged[key] = deepcopy(value)
+    return merged
 
 
 def repo_root(path: Path) -> Path | None:
@@ -75,9 +79,9 @@ def _load_config(path: Path, root: Path | None, stack: tuple[Path, ...] = ()) ->
     files = []
     for include in includes:
         base, sources = _load_config(path.parent / include, root, (*stack, path))
-        merge(merged, base)
+        merged = merge(merged, base)
         files.extend(sources)
-    merge(merged, config)
+    merged = merge(merged, config)
     files.append(path)
     return merged, files
 
@@ -122,8 +126,6 @@ def compare(arms: dict[str, Config], allowed: list[str], budget: set[str], repor
         if covered and not is_budget_key(key):
             continue
         values = {name: config.get(key, MISSING) for name, config in arms.items()}
-        if key == "selection.split":  # An absent split is a warning only.
-            values = {name: value for name, value in values.items() if value is not MISSING}
         first = next(iter(values.values()))
         if any(type(value) is not type(first) or value != first for value in values.values()):
             details = " ".join(f"{name}={'<missing>' if v is MISSING else repr(v)}" for name, v in values.items())
@@ -145,7 +147,8 @@ def patterns(glob: str) -> tuple[str, ...]:
 def check_manifest(root: Path, name: str, protected: Config, report: Report) -> None:
     path = (root / name).resolve()
     if not path.is_relative_to(root):
-        raise ValueError(f"manifest outside repository: {name}")
+        report.error(f"manifest outside repository: {name}")
+        return
     if not path.is_file():
         report.error(f"missing manifest {name}")
         return

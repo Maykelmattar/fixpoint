@@ -125,6 +125,16 @@ def test_split(group: Path, split: str) -> None:
         assert "selection.split" in run.stdout
 
 
+def test_missing_split_in_one_arm(group: Path) -> None:
+    (group.parent / "control.yaml").write_text("selection: {split: valid}\n")
+    (group.parent / "model.yml").write_text("{}")
+    run = check(group)
+    assert run.returncode == 1
+    assert "selection.split: unixcoder='valid' fixpoint=<missing>" in run.stdout
+    check_group = runpy.run_path(str(SCRIPT))["check_group"]
+    assert any("selection.split" in problem for problem in check_group(group))
+
+
 def test_missing_split_warning_and_dashboard_api(group: Path) -> None:
     for arm in ("control.yaml", "model.yml"):
         (group.parent / arm).write_text("{}")
@@ -170,6 +180,17 @@ def test_missing_manifest(group: Path) -> None:
     assert "configs/missing.txt" in run.stdout
 
 
+def test_outside_manifest_does_not_hide_later_violations(group: Path) -> None:
+    update(group, allowed_differences=["data.manifest"])
+    update(group.parent / "control.yaml", data={"manifest": "../outside.txt"})
+    update(group.parent / "model.yml", data={"manifest": "configs/m.txt"})
+    (group.parents[2] / "configs/m.txt").write_text("khash/main.yaml\n")
+    run = check(group)
+    assert run.returncode == 1
+    assert "manifest outside repository: ../outside.txt" in run.stdout
+    assert "manifest configs/m.txt line 1 'khash/main.yaml' matches evaluation_projects" in run.stdout
+
+
 def test_allowed_differences_still_check_inherited_split_and_manifest(group: Path) -> None:
     update(group, allowed_differences=["selection", "data"])
     update(group.parent / "model.yml", include="unsafe.yaml", selection={"metric": "acc"})
@@ -204,6 +225,18 @@ def test_load_config(group: Path, ext: str) -> None:
     config, files = load_config(path)
     assert config == {"optimizer": {"lr": 0.00002, "decay": 0.2}, "selection": {"split": "valid"}}
     assert files == [group.parent / f"bases/base.{ext}", path]
+
+
+def test_load_config_override_preserves_yaml_aliases(group: Path) -> None:
+    load_config = runpy.run_path(str(SCRIPT))["load_config"]
+    (group.parent / "bases/base.yaml").write_text(
+        "defaults: &d {lr: 0.00002}\nstage_a: *d\nstage_b: *d\n"
+    )
+    path = group.parent / "model.yml"
+    path.write_text("include: bases/base.yaml\nstage_a: {objective: facts}\n")
+    config, _ = load_config(path)
+    assert config["stage_a"] == {"lr": 0.00002, "objective": "facts"}
+    assert config["defaults"] == config["stage_b"] == {"lr": 0.00002}
 
 
 def test_load_config_nested_include_order(group: Path) -> None:
