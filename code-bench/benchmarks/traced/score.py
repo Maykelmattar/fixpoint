@@ -29,7 +29,7 @@ def score_clone(data: Path, run: Path) -> dict:
     evaluator = load_evaluator("poj104_evaluator")
     answers = evaluator.read_answers(str(data / "clone" / "test_answers.jsonl"))
     predictions = evaluator.read_predictions(str(run / "predictions.jsonl"))
-    return {"MAP@R": float(evaluator.calculate_scores(answers, predictions)["MAP@R"])}
+    return {"MAP@R": float(evaluator.calculate_scores(answers, predictions)["MAP@R"]), "n_test": len(answers)}
 
 
 def score_vul(task: str, data: Path, run: Path) -> dict:

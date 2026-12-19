@@ -107,10 +107,8 @@ def prepare(release: Path, out: Path, reveal_full: bool = False) -> None:
             for split in splits:
                 shutil.copyfile(src / f"{split}_func.csv", dst / f"{split}_func.csv")
         elif dataset == "ReVEAL" and reveal_full:
-            _, splits["valid"] = split_reveal_valid(header, splits["train"])
             shutil.copyfile(src / "train_func.csv", dst / "train_func.csv")
             shutil.copyfile(src / "test_func.csv", dst / "test_func.csv")
-            write_tsv(dst / "valid_func.csv", header, splits["valid"])
         else:
             splits["train"], splits["valid"] = split_reveal_valid(header, splits["train"])
             shutil.copyfile(src / "test_func.csv", dst / "test_func.csv")

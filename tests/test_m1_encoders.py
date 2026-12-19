@@ -65,6 +65,30 @@ def test_full_reveal_score_name_and_shell_syntax():
     run_script = (ROOT / "code-bench/benchmarks/traced/run.sh").read_text()
     score_script = (ROOT / "code-bench/benchmarks/traced/score.py").read_text()
     assert "score_name=reveal-full" in run_script
+    full = run_script[run_script.index("REVEAL_SPLIT:-carved} == full ]]; then\n    eval_args=()"):]
+    full = full[:full.index("\n  fi\n")]
+    assert "eval_args=()" in full and "test_func" not in full  # no selection, never validates on test
+    assert "--load_best_model_at_end" not in full and "data/traced/vul_detect/$dir/valid_func.csv" in full
+    assert 'env.update({"SEED": str(seed), "REVEAL_SPLIT": split})' in (ROOT / "scripts/cluster/m1_encoders.py").read_text()
+    launcher = (ROOT / "scripts/cluster/m1_encoders.py").read_text()
+    for key in ("SMOKE", "DEVICE", "PAIRS", "CLONE_BATCH"):
+        assert f'"{key}"' in launcher
+    assert "score.stat().st_size > 0" in launcher
+    assert "if not all(path.is_file() for path in expected)" in launcher
     assert 'args.name or args.task' in score_script
     for script in (ROOT / "scripts/cluster/m1_encoders.sbatch", ROOT / "code-bench/benchmarks/traced/run.sh"):
         subprocess.run(["bash", "-n", str(script)], check=True)
+
+
+def test_full_reveal_targets_are_separately_labeled():
+    plan = yaml.safe_load((ROOT / "docs/plan_index.yaml").read_text())
+    targets = {row["id"]: row for row in plan["reproduction_targets"]}
+    expected = {
+        "traced-reveal-full": ("TRACED", 50.4),
+        "unixcoder-reveal-full": ("UniXcoder", 47.4),
+        "codebert-reveal-full": ("CodeBERT", 47.3),
+        "graphcodebert-reveal-full": ("GraphCodeBERT", 46.6),
+    }
+    for key, (model, score) in expected.items():
+        assert targets[key]["benchmark"] == "ReVeal (full train, diagnostic)"
+        assert (targets[key]["model"], targets[key]["published"]) == (model, score)

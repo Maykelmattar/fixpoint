@@ -325,12 +325,12 @@ reproduction_targets:
   published: 50.4
   source: TRACED (ICSE 2024) Table 4
 - id: traced-reveal-full
-  benchmark: ReVeal
+  benchmark: ReVeal (full train, diagnostic)
   model: TRACED
   metric: F1
   published: 50.4
   source: TRACED (ICSE 2024) Table 4
-  note: Gap run against the same paper number.
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: unixcoder-reveal
   benchmark: ReVeal
   model: UniXcoder
@@ -338,24 +338,38 @@ reproduction_targets:
   published: 47.4
   source: TRACED (ICSE 2024) Table 4
 - id: unixcoder-reveal-full
-  benchmark: ReVeal
+  benchmark: ReVeal (full train, diagnostic)
   model: UniXcoder
   metric: F1
   published: 47.4
   source: TRACED (ICSE 2024) Table 4
-  note: Gap run against the same paper number.
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: codebert-reveal
   benchmark: ReVeal
   model: CodeBERT
   metric: F1
   published: 47.3
   source: TRACED (ICSE 2024) Table 4
+- id: codebert-reveal-full
+  benchmark: ReVeal (full train, diagnostic)
+  model: CodeBERT
+  metric: F1
+  published: 47.3
+  source: TRACED (ICSE 2024) Table 4
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: graphcodebert-reveal
   benchmark: ReVeal
   model: GraphCodeBERT
   metric: F1
   published: 46.6
   source: TRACED (ICSE 2024) Table 4
+- id: graphcodebert-reveal-full
+  benchmark: ReVeal (full train, diagnostic)
+  model: GraphCodeBERT
+  metric: F1
+  published: 46.6
+  source: TRACED (ICSE 2024) Table 4
+  note: Diagnostic only; paper used an unreleased validation split.
 - id: traced-poj104
   benchmark: POJ-104
   model: TRACED

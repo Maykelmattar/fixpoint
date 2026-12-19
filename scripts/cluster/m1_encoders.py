@@ -42,19 +42,28 @@ def main() -> None:
     else:
         split = "carved"
     out = ROOT / "runs/m1" / task / f"{model}-seed{seed}"
-    if (out / "score.json").exists():
-        print(f"Skipping existing {out / 'score.json'}")
+    score = out / "score.json"
+    expected = [out / f"result-{model}-primevul-f1.json", out / f"result-{model}-primevul-pc.json"]
+    if task != "primevul":
+        expected = [out / "result.json"]
+    if score.is_file() and score.stat().st_size > 0:
+        print(f"Skipping existing {score}")
+        if not all(path.is_file() for path in expected):
+            subprocess.run(["uv", "run", "python", "scripts/power/collect.py", "--record", str(out), model, str(seed)],
+                           cwd=ROOT, check=True)
         return
-    env = os.environ | {"SEED": str(seed)}
+    env = os.environ.copy()
+    for key in ("SMOKE", "DEVICE", "PAIRS", "CLONE_BATCH"):
+        env.pop(key, None)
+    env.update({"SEED": str(seed), "REVEAL_SPLIT": split})
     if task == "primevul":
         command = ["bash", "code-bench/benchmarks/primevul/run.sh", model, str(out)]
     else:
-        if task == "reveal-full":
-            env["REVEAL_SPLIT"] = split
         command = ["bash", "code-bench/benchmarks/traced/run.sh", run_task, model, str(out)]
     subprocess.run(command, cwd=ROOT, env=env, check=True)
-    subprocess.run(["uv", "run", "python", "scripts/power/collect.py", "--record", str(out), model, str(seed)],
-                   cwd=ROOT, check=True)
+    if not all(path.is_file() for path in expected):
+        subprocess.run(["uv", "run", "python", "scripts/power/collect.py", "--record", str(out), model, str(seed)],
+                       cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

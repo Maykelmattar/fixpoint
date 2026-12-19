@@ -16,7 +16,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 # docs/LITERATURE.md, with the local D2A split size from docs/PLAN.md.
 TASKS = {"devign": (2732, "Acc"), "reveal": (4535, "F1"), "reveal-full": (4535, "F1"),
-         "d2a": (618, "Acc"), "poj104": (None, "MAP@R"),
+         "d2a": (618, "Acc"), "poj104": (12000, "MAP@R"),
          "primevul-f1": (None, "F1"), "primevul-pc": (None, "P-C")}  # n from score.json
 
 
@@ -27,7 +27,7 @@ def record(run: Path, model: str, seed: int) -> None:
         entries = [(f"{model}-primevul-f1", score["F1"], score["n_test"]),
                    (f"{model}-primevul-pc", score["paired"]["P-C"], score["n_paired"])]
     elif task == "poj104":
-        entries = [(f"{model}-{task}", score["MAP@R"], score.get("n_test"))]
+        entries = [(f"{model}-{task}", score["MAP@R"], score.get("n_test", TASKS[task][0]))]
     else:
         entries = [(f"{model}-{task}", score[TASKS[task][1]], score.get("n_test"))]
     for target, metric_value, n_test in entries:

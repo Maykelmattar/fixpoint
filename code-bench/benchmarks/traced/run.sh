@@ -80,6 +80,14 @@ else
   esac
   epochs=$([[ ${SMOKE:-0} == 1 ]] && echo 1 || echo 5)
   steps=$([[ ${SMOKE:-0} == 1 ]] && echo 10 || echo 100)
+  eval_args=(--do_eval --load_best_model_at_end --metric_for_best_model "$metric" --evaluation_strategy steps --eval_steps "$steps")
+  validation_args=(--validation_file "$data/vul_detect/$dir/valid_func.csv")
+  if [[ $task == reveal && ${REVEAL_SPLIT:-carved} == full ]]; then
+    eval_args=()
+    # TRACED's script always loads a validation file (load_dataset fails on None). Without --do_eval it is never
+    # evaluated, so the carved file only satisfies the loader and plays no part in selection.
+    validation_args=(--validation_file "$root/data/traced/vul_detect/$dir/valid_func.csv")
+  fi
   "$python" run_finetune_vul_detect.py \
     --task_name "$task_name" \
     --model_name_or_path "$model_path" \
@@ -87,12 +95,8 @@ else
     --per_device_train_batch_size 8 \
     --gradient_accumulation_steps 1 \
     --do_train \
-    --do_eval \
     --do_predict \
-    --load_best_model_at_end \
-    --metric_for_best_model "$metric" \
-    --evaluation_strategy steps \
-    --eval_steps "$steps" \
+    "${eval_args[@]}" \
     --max_seq_length 512 \
     --learning_rate 8e-6 \
     --num_train_epochs "$epochs" \
@@ -104,10 +108,10 @@ else
     $fp16 \
     --warmup_ratio 0.05 \
     --train_file "$data/vul_detect/$dir/train_func.csv" \
-    --validation_file "$data/vul_detect/$dir/$([[ $task == reveal && ${REVEAL_SPLIT:-carved} == full ]] && echo test || echo valid)_func.csv" \
+    "${validation_args[@]}" \
     --test_file "$data/vul_detect/$dir/test_func.csv" \
     --overwrite_output_dir 2>&1 | tee "$out/log_finetune"
-  rm -rf "$out"/checkpoint-*  # keep only the final (best) model to save disk
+  rm -rf "$out"/checkpoint-*  # keep only the final model to save disk
 fi
 
 score_name=$task

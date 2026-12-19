@@ -165,7 +165,7 @@ directly. On Slurm use the following one-GPU allocation from the submit shell.
 
 ```bash
 bash code-bench/scripts/setup_envs.sh traced codebench
-bash code-bench/scripts/fetch_data.sh
+bash code-bench/scripts/fetch_data.sh traced primevul
 PYTHON=$(conda run -n traced which python)
 export PYTHON
 export SEED=42
@@ -195,8 +195,7 @@ For the K4 pilot, keep `SEED=42` and `PAIRS=100`; the commands below otherwise s
 for arm in unixcoder mlm fixpoint; do
     model="$PWD/runs/K4-encoder/$arm"
     if [[ $arm == unixcoder ]]; then model=microsoft/unixcoder-base-nine; fi
-    "${gpu[@]}" "${PRIMEVUL_RUNNER:?set the approved PrimeVul wrapper path}" \
-        "$model" "$PWD/experiments/K4-encoder/base.yaml" "$PWD/runs/K4-encoder/primevul/$arm"
+    PAIRS=100 bash code-bench/benchmarks/primevul/run.sh "$model" "$PWD/runs/K4-encoder/primevul/$arm"
 done
 ```
 
@@ -204,13 +203,14 @@ done
 
 Run the full Phase 1 encoder matrix on one GPU per array element. Submit from the repository root. It contains 60 TRACED-suite
 runs (including the separate full-train ReVeal variant) and 3 PrimeVul runs, for 63 elements.
-The ReVeal full-train explanation run trains on all 15,867 released train rows and validates
-on test. The paper selected on an unreleased 2,268-row validation split (TRACED Table 2), so this is an
-optimistic upper bound for the effect of the carved split; its numbers are never used as results.
+The ReVeal full-train diagnostic run trains on all 15,867 released train rows for five epochs,
+keeps the final checkpoint with no selection, then predicts on test. The paper selected on an
+unreleased 2,268-row validation split (TRACED Table 2), so this run does not reproduce TRACED.
+It shows the effect of the rows our carved split removes from training; its numbers are never used as results.
 
 ```bash
 bash code-bench/scripts/setup_envs.sh traced codebench
-bash code-bench/scripts/fetch_data.sh traced traced-full primevul
+bash code-bench/scripts/fetch_data.sh traced primevul
 uv run python scripts/cluster/m1_encoders.py --list
 sbatch --array=0-62 scripts/cluster/m1_encoders.sbatch
 uv run python scripts/power/collect.py --runs runs/m1 --output configs/power_inputs.yaml --reproductions docs/reproductions.yaml
