@@ -6,7 +6,7 @@ human's approval, so the proposed replacement for its "Results so far" block is 
 | Check | Status | Output | Still open |
 | --- | --- | --- | --- |
 | K1 Novelty | done | docs/LITERATURE.md; four decision entries `docs/decisions/2026-12-19-k1-*.md` | PLAN.md wording for the PDBERT arm and ExecVerify (below) |
-| K2 Tracer | partial | `src/fixpoint/tracer.py` (gdb on `gcc -O0 -g`), `scripts/trace/validate.py`, `docs/decisions/2026-12-19-k2-tracer.md` | Validation on 100 CodeNet programs needs the CodeNet download |
+| K2 Tracer | partial | `src/fixpoint/tracer.py` (gdb on `gcc -O0 -g`), `scripts/trace/validate.py`, `docs/decisions/2026-12-19-k2-tracer.md`, `docs/status/k2-validation.md` | Validated: 89/100 complete traces. Open: keep step-capped traces truncated (99/100)? |
 | K3 Power | partial | `scripts/power/`, `configs/power_inputs.yaml` (seed 42), `docs/decisions/2026-12-19-k3-power.md` | 3-seed runs by the human (`scripts/power/run_seeds.sh`), then `docs/power.md` |
 | K4 Pilot | partial | PR 13: `experiments/K4-encoder`, `experiments/K4-llm`, both pre-registrations, `docs/cluster.md` | Human approval of the pre-registrations; cluster runs; a PrimeVul runner |
 | K5 Reference facts | done | `docs/decisions/2026-12-19-k5-reference-facts.md` | CodeI/O stage-2 steps unresolved (the paper is inconsistent) |
@@ -26,8 +26,8 @@ human's approval, so the proposed replacement for its "Results so far" block is 
   - GCC 14 rejects implicit declarations, which CodeNet submissions often rely on. The tracer adds `-fpermissive` to
     match the older GCC TRACED used.
   - Arrays are `KNOWN` only at 64 elements or fewer in total, all of them known; larger arrays get a 64-element preview.
-  - A loop whose condition and body share one line appears once per entry, not once per iteration. The validation
-    measures how often this happens.
+  - Loops written on one line lost their iterations in 30 of 89 traces, because GDB's line table keeps one
+    address per line. Reading every DWARF row (PR 20) brought this to 0 of 89.
 - **K3. Small test sets limit what we can detect.** One score's test-set standard error alone is about 1.96 points on
   D2A (618 items) and 2.16 F1 points on ReVeal (4,535 items, F1 on a 1:10 class ratio). Devign (2,732 items) is about
   0.91. TRACED's gains were about 1 to 3 points, so D2A and ReVeal alone cannot separate arms of that size. This matches
@@ -54,7 +54,8 @@ human's approval, so the proposed replacement for its "Results so far" block is 
   objective plus statement-level control and data dependence from a PDG (our From/Inout facts are function-level); if
   coverage is too low, no matched arm and no claim. ExecVerify is a reproduction target; E9's execution control is
   unchanged. CoRe added, with its evaluation split untouched. Entries: docs/decisions/2026-12-19-k1-*.md.
-- **K2 partial.** gdb tracer on `gcc -O0 -g -fpermissive` builds merged; validation on 100 CodeNet programs pending.
+- **K2 partial.** gdb tracer on `gcc -O0 -g -fpermissive` builds, validated on 100 CodeNet programs: 89 complete
+  traces matching native output, 10 beyond the 10,000-step cap, 1 native crash. Open: keep step-capped traces truncated.
 - **K3 partial.** Test-set SE alone is about 2 points on D2A and ReVeal, comparable to TRACED's gains; seed variance
   and docs/power.md wait on 3-seed runs.
 - **K4 prepared.** Encoder and LLM pilots pre-registered (docs/preregistration/K4-*.md); not run.
