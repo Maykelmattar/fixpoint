@@ -3,7 +3,8 @@
 
 The launcher uses --record to convert each harness score into a reproduction
 record. Collection uses only the supplied results, keeping historical runs separate.
-With --reproductions PATH, also update a reproductions.yaml file in place.
+With --reproductions PATH, also update a reproductions.yaml file in place (YAML comments are not kept;
+put provenance in keys such as `source`).
 """
 
 import argparse
