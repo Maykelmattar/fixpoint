@@ -485,3 +485,125 @@ def test_set_refuses_quoted_status_or_done_keys(
     assert result.returncode == 1
     assert (result.stdout + result.stderr).strip()
     assert path.read_bytes() == original_bytes
+
+
+def test_set_refuses_quoted_multiline_status_with_unindented_hash(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "round4_repro.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: round4_repro\n"
+        "title: Quoted multiline status with unindented hash\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        'status: "todo\n'
+        '# waiting"\n'
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    assert parse_front_matter(path)["status"] == "todo # waiting"
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "round4_repro", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+@pytest.mark.parametrize(
+    "status_block",
+    [
+        'status: "todo"\n  # indented comment\n',
+        "status: todo\n  # indented comment\n",
+    ],
+)
+def test_set_refuses_status_followed_by_indented_comment(tmp_path: Path, status_block: str) -> None:
+    path = tmp_path / "agent-tasks" / "indented_comment.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: indented_comment\n"
+        "title: Status followed by indented comment\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        f"{status_block}"
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    assert parse_front_matter(path)["status"] == "todo"
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "indented_comment", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+@pytest.mark.parametrize(
+    "status_line",
+    [
+        "status:\n",
+        "status:  # empty\n",
+    ],
+)
+def test_set_refuses_empty_status_field(tmp_path: Path, status_line: str) -> None:
+    path = tmp_path / "agent-tasks" / "empty_status.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: empty_status\n"
+        "title: Empty status\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        f"{status_line}"
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    assert parse_front_matter(path)["status"] is None
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "empty_status", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+def test_set_accepts_empty_done_field(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "empty_done.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: empty_done\n"
+        "title: Empty done\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: todo\n"
+        "created: 2026-12-18\n"
+        "done:\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+
+    today = date.today().isoformat()
+    mark_done = run_script(tmp_path, "--repo", str(tmp_path), "--set", "empty_done", "done")
+    assert mark_done.returncode == 0
+    assert f"done: {today}" in path.read_text(encoding="utf-8").splitlines()
+    assert parse_front_matter(path)["done"] == date.today()

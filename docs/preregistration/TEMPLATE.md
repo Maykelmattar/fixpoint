@@ -38,4 +38,4 @@ Define the exact outcome (e.g., confidence interval includes zero or Fixpoint fa
 Classify each evaluated benchmark as `all-or-some-executions` or `input-specific`, matching `docs/preregistration/task-classes.md`.
 
 ## Deviations
-Leave empty at registration time; record any post-hoc change here after the fact and label it explicitly as **exploratory**.
+Leave empty at registration time; a committed pre-registration is amended only through a PR the human approves (label `human-approved`), with a `docs/decisions/` entry; post-hoc analyses are labeled **exploratory**.

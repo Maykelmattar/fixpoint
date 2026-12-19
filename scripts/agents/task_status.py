@@ -143,8 +143,10 @@ def format_table(tasks: list[dict[str, Any]], counts: dict[str, dict[str, int]])
     return "\n\n".join(sections) + "\n"
 
 
-YAML_PROPERTIES_RE = re.compile(r"^(?:(?:!\S*|&\S+)[ \t]+)*")
-BLOCK_SCALAR_RE = re.compile(r"^[|>]\S*$")
+FIELD_START_RE = re.compile(r"^(status|done):(?:[ \t]|$)")
+SIMPLE_FIELD_RE = re.compile(r"^(status|done):([ \t]+)([A-Za-z0-9_.-]+)([ \t]*(?:#.*)?)$")
+EMPTY_DONE_RE = re.compile(r"^done:(?:([ \t]+#.*)|[ \t]*)$")
+ALLOWED_NEXT_LINE_RE = re.compile(r"^(?:[ \t]*|---[ \t]*|[A-Za-z_][A-Za-z0-9_]*:.*)$")
 
 
 class UniqueKeySafeLoader(yaml.SafeLoader):
@@ -248,49 +250,29 @@ def validate_updated_task_text(
     return yaml_values_equal(new_front_matter, expected_front_matter)
 
 
-def parse_front_matter_field(line: str, key: str) -> tuple[str, str, str, str] | None:
+def split_eol(line: str) -> tuple[str, str]:
     match_eol = re.search(r"(\r\n|\n|\r)$", line)
     eol = match_eol.group(1) if match_eol else ""
-    body = line[: len(line) - len(eol)]
-    prefix = f"{key}:"
-    if not body.startswith(prefix):
-        return None
-    rest = body[len(prefix) :]
-    if rest and rest[0] not in (" ", "\t"):
-        return None
-
-    empty_comment = re.match(r"^([ \t]+#.*)$", rest)
-    if empty_comment:
-        return " ", "", empty_comment.group(1), eol
-
-    match = re.match(r"^([ \t]*)(\S(?:.*?\S)?)?([ \t]+#.*|[ \t]*)$", rest)
-    if match is None:
-        return None
-    sep, old_value, suffix = match.groups()
-    if not old_value:
-        return " ", "", "", eol
-    return sep, old_value, suffix, eol
+    return line[: len(line) - len(eol)], eol
 
 
-def strip_yaml_properties(value: str) -> str:
-    return YAML_PROPERTIES_RE.sub("", value, count=1)
+def parse_simple_front_matter_field(line: str, key: str) -> tuple[str, str, str] | None:
+    body, eol = split_eol(line)
+    match = SIMPLE_FIELD_RE.match(body)
+    if match is not None and match.group(1) == key:
+        _, sep, _value, suffix = match.groups()
+        return sep, suffix, eol
+    if key == "done":
+        empty_done = EMPTY_DONE_RE.match(body)
+        if empty_done is not None:
+            comment = empty_done.group(1) or ""
+            return " ", comment, eol
+    return None
 
 
-def is_block_scalar_value(value: str) -> bool:
-    return bool(BLOCK_SCALAR_RE.match(strip_yaml_properties(value)))
-
-
-def has_indented_continuation(lines: list[str], idx: int, end: int, *, allow_indented_hash: bool = False) -> bool:
-    for next_idx in range(idx + 1, end):
-        next_line = lines[next_idx]
-        stripped = next_line.strip(" \t\r\n")
-        if not stripped:
-            continue
-        is_indented = next_line[0] in (" ", "\t")
-        if stripped.startswith("#") and not (is_indented and allow_indented_hash):
-            continue
-        return is_indented
-    return False
+def is_allowed_next_line(line: str) -> bool:
+    body, _ = split_eol(line)
+    return ALLOWED_NEXT_LINE_RE.match(body) is not None
 
 
 def format_front_matter_line(key: str, sep: str, value: str, suffix: str, eol: str) -> str:
@@ -336,29 +318,43 @@ def set_task_status(repo: Path, slug: str, status: str) -> int:
     found_done = False
 
     for idx in range(start + 1, end):
-        for key, new_value in (("status", status), ("done", done_value)):
-            parsed = parse_front_matter_field(lines[idx], key)
-            if parsed is None:
-                continue
-            sep, old_value, suffix, eol = parsed
-            stripped_value = strip_yaml_properties(old_value)
-            if is_block_scalar_value(old_value) or has_indented_continuation(
-                lines,
-                idx,
-                end,
-                allow_indented_hash=stripped_value.startswith(('"', "'")),
-            ):
-                print(
-                    f"Error: cannot update multiline or block scalar '{key}:' field in {path}",
-                    file=sys.stderr,
-                )
-                return 1
-            lines[idx] = format_front_matter_line(key, sep, new_value, suffix, eol)
-            if key == "status":
-                found_status = True
-            else:
-                found_done = True
-            break
+        body, _ = split_eol(lines[idx])
+        field_start = FIELD_START_RE.match(body)
+        if field_start is None:
+            continue
+
+        key = field_start.group(1)
+        parsed = parse_simple_front_matter_field(lines[idx], key)
+        if parsed is None or not is_allowed_next_line(lines[idx + 1]):
+            print(
+                f"Error: refusing to update unsupported '{key}:' field layout in {path}",
+                file=sys.stderr,
+            )
+            return 1
+
+        if (key == "status" and found_status) or (key == "done" and found_done):
+            print(
+                f"Error: refusing to update duplicate '{key}:' line in {path}",
+                file=sys.stderr,
+            )
+            return 1
+
+        sep, suffix, eol = parsed
+        new_value = status if key == "status" else done_value
+        lines[idx] = format_front_matter_line(key, sep, new_value, suffix, eol)
+        if key == "status":
+            found_status = True
+        else:
+            found_done = True
+
+    if ("status" in original_front_matter and not found_status) or (
+        "done" in original_front_matter and not found_done
+    ):
+        print(
+            f"Error: refusing to update {path}: 'status' or 'done' field is not in supported top-level format",
+            file=sys.stderr,
+        )
+        return 1
 
     fm_eol = "\r\n" if lines[start].endswith("\r\n") else "\n"
     insert_at = end
