@@ -3,7 +3,7 @@ id: k2-tracer
 title: K2 gdb-based C execution tracer, validated on CodeNet programs
 milestone: M0
 plan_sections: ["Before kickoff: K2", "Before kickoff: Results so far (K2 informed, K5)"]
-experiments: [E3, E5, E6]
+experiments: [E1, E3, E9, E14]
 agent: codex
 risk: high
 status: todo

@@ -3,14 +3,16 @@
 set -euo pipefail
 agent="$1"; slug="$2"
 root="$(git rev-parse --show-toplevel)"
-spec="$root/agent-tasks/${slug}.md"
-[ -f "$spec" ] || { echo "missing $spec" >&2; exit 1; }
 source "$root/configs/agents.env"
 if [ "$agent" = claude ] && [ -n "${CLAUDECODE:-}" ]; then
   echo "Claude implements tasks inside the orchestrator session; create the worktree with new-task.sh claude $slug." >&2
   exit 2
 fi
-dir="$("$root/scripts/agents/new-task.sh" "$agent" "$slug")"
+# Reuse the task worktree if new-task.sh already made it; the spec is read from the task branch.
+dir="$(dirname "$root")/$(basename "$root")-wt/${agent}-${slug}"
+[ -d "$dir" ] || dir="$("$root/scripts/agents/new-task.sh" "$agent" "$slug")"
+spec="$dir/agent-tasks/${slug}.md"
+[ -f "$spec" ] || { echo "missing $spec (is the spec on ${BASE:-origin/main}?)" >&2; exit 1; }
 task="Implement the task below. Follow AGENTS.md. Work only inside this repository checkout. Make the acceptance tests pass without weakening them. Run 'uv run ruff check .' and 'uv run pytest -q'. Do not commit; leave changes in the working tree.
 
 $(cat "$spec")"
