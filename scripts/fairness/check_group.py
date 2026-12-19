@@ -128,8 +128,8 @@ def same_value(left: Any, right: Any) -> bool:
 def budget_segments(root: Path) -> set[str]:
     path = root / "configs/fairness_policy.yaml"
     segments = read_config(path).get("budget_segments")
-    if not isinstance(segments, list) or not all(isinstance(segment, str) for segment in segments):
-        raise ValueError(f"expected a list of budget_segments in {path}")
+    if not isinstance(segments, list) or not segments or not all(isinstance(s, str) and s for s in segments):
+        raise ValueError(f"expected budget_segments to be a nonempty list of nonempty strings in {path}")
     return {segment.lower() for segment in segments}
 
 
@@ -161,9 +161,11 @@ def compare(arms: dict[str, Config], allowed: list[str], budget: set[str], repor
 
 @cache
 def patterns(glob: str) -> tuple[str, ...]:
-    """fnmatch requires a slash for **/, so also try omitting each such segment."""
+    """Allow ** to match zero directories, including the directory itself for trailing /**."""
     head, marker, tail = glob.partition("**/")
     if not marker:
+        if glob.endswith("/**"):
+            return (glob, glob.removesuffix("/**"))
         return (glob,)
     return tuple(head + part + rest for part in ("", marker) for rest in patterns(tail))
 
@@ -176,11 +178,12 @@ def check_manifest(root: Path, name: str, protected: Config, report: Report) -> 
     if not path.is_file():
         report.error(f"missing manifest {name}")
         return
-    rules = [
-        (category, glob, patterns(glob.lower()))
-        for category in ("benchmark_test", "evaluation_projects")
-        for glob in protected[category]
-    ]
+    rules = []
+    for category in ("benchmark_test", "evaluation_projects"):
+        globs = protected.get(category)
+        if not isinstance(globs, list) or not globs or not all(isinstance(glob, str) for glob in globs):
+            raise ValueError(f"expected {category} to be a nonempty list of strings in configs/protected_data.yaml")
+        rules.extend((category, glob, patterns(glob.lower())) for glob in globs)
     with path.open(encoding="utf-8") as manifest:
         for number, line in enumerate(manifest, 1):
             entry = line.partition("#")[0].strip()

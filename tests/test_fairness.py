@@ -119,6 +119,15 @@ def test_budget_segments_from_group_repository(group: Path) -> None:
     assert "stage_a.Custom.value" in run.stdout and "unixcoder=<missing>" in run.stdout
 
 
+@pytest.mark.parametrize("segments", [[], "lr", ["lr", ""], ["lr", 1]])
+def test_invalid_budget_segments(group: Path, segments: object) -> None:
+    update(group.parents[2] / "configs/fairness_policy.yaml", budget_segments=segments)
+    run = check(group)
+    assert run.returncode == 1
+    assert "fairness_policy.yaml" in run.stdout and "budget_segments" in run.stdout
+    assert "Traceback" not in run.stdout + run.stderr
+
+
 def test_missing_key_and_prefix_boundary(group: Path) -> None:
     update(group.parent / "model.yml", stage_ab={"objective": None})
     update(group, allowed_differences=["stage_a"])
@@ -207,6 +216,9 @@ def test_missing_split_warning_and_dashboard_api(group: Path) -> None:
         ("code-bench/data/traced/vul_detect/devign/test_func.csv", "benchmark_test"),
         ("data/codenet/p00001/s1.c", None),
         ("targets/oscs/khash/main.yaml", "evaluation_projects"),
+        ("targets/oscs/khash/", "evaluation_projects"),
+        ("data/nginx", "evaluation_projects"),
+        ("targets/oscs/khash_other/main.c", None),
         (r"VUL_DETECT\tmp\..\Test.csv", "benchmark_test"),
         ("khash/main.yaml", "evaluation_projects"),
     ],
@@ -224,6 +236,19 @@ def test_manifest(group: Path, entry: str, category: str | None) -> None:
         assert entry in run.stdout and category in run.stdout
         assert "configs/m.txt line 3" in run.stdout
         assert len(run.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("category", ["benchmark_test", "evaluation_projects"])
+@pytest.mark.parametrize("globs", [[], "**/test*", ["**/test*", 1]])
+def test_invalid_protected_data(group: Path, category: str, globs: object) -> None:
+    update(group.parents[2] / "configs/protected_data.yaml", **{category: globs})
+    (group.parents[2] / "configs/m.txt").write_text("data/codenet/p00001/s1.c\n")
+    for arm in ("control.yaml", "model.yml"):
+        update(group.parent / arm, data={"manifest": "configs/m.txt"})
+    run = check(group)
+    assert run.returncode == 1
+    assert "protected_data.yaml" in run.stdout and category in run.stdout
+    assert "Traceback" not in run.stdout + run.stderr
 
 
 @pytest.mark.parametrize("manifest", [{"train": "configs/m.txt"}, ["configs/m.txt"]])
