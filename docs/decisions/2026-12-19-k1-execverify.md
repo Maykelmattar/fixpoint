@@ -2,7 +2,7 @@
 
 **Decision.** ExecVerify (2026: SFT then GRPO with rewards from interpreter-checked questions on about 119K Python snippets) plays two separate roles (docs/LITERATURE.md; docs/PLAN.md, LLM regime):
 1. **Reproduction target (M1).** Its published Qwen2.5-Coder-7B-Instruct numbers (CRUXEval-O 61.0 to 85.6, LiveCodeBench-Exec 58.0 to 82.3) are reproduced through our harness from its released checkpoint or recipe. This is a reference row, not a comparison arm.
-2. **Recipe of the matched execution control (E9).** The execution arm uses ExecVerify-style rewards (interpreter-checked next-statement and variable-value questions) but follows docs/PLAN.md's execution control exactly: Fixpoint's initialization, the same runnable C programs (execution-derived tasks where runnable), the same data size, training stages and compute. It does not use ExecVerify's Python snippets, so the only difference from Fixpoint is the training signal.
+2. **Not the matched execution control.** E9's execution control stays as docs/PLAN.md defines it: CodeI/O-style input/output prediction on the same runnable C programs, with Fixpoint's initialization, data size, training stages and compute. ExecVerify's next-statement and variable-value questions are not used there, so the plan's single definition holds and the only difference from Fixpoint is the training signal. Whether an ExecVerify-style trace-question arm should be added is a separate decision for the human (it would be an extra arm, not a replacement).
 
 **Why.** K1 found it the strongest recent execution-RL method on our base model. Comparing Fixpoint with a weaker execution method would overstate the value of static facts.
 
