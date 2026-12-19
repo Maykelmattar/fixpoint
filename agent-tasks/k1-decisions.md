@@ -6,10 +6,10 @@ plan_sections: ["Before kickoff: K1", "Experiment matrix"]
 experiments: [E2, E3]
 agent: claude
 risk: high
-status: in_review
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 One docs/decisions/ entry per consequence of the K1 novelty check, citing docs/LITERATURE.md: what is added, where it
 enters the plan, which fairness rules apply, what would change the decision. No code.

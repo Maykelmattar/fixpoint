@@ -6,10 +6,10 @@ plan_sections: ["Before kickoff: K3", "Evaluation rules"]
 experiments: [E2, E3]
 agent: codex
 risk: high
-status: todo
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 Smallest effect each benchmark can detect with 3 seeds at 80% power (alpha 0.05, two-sided), so we know whether

@@ -6,10 +6,10 @@ plan_sections: ["Before kickoff: K2", "Before kickoff: Results so far (K2 inform
 experiments: [E1, E3, E9, E14]
 agent: codex
 risk: high
-status: todo
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 Traces of C programs (values of variables per executed line, branch coverage) for the execution control, the
