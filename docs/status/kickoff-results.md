@@ -19,8 +19,9 @@ human's approval, so the proposed replacement for its "Results so far" block is 
   reference row (`2026-12-19-k1-pdbert-arm.md`).
 - **K1. ExecVerify is a reproduction target, not a new arm.** E9's execution control stays CodeI/O-style I/O
   prediction on the same C programs. Adding an ExecVerify-style arm is the human's decision (`2026-12-19-k1-execverify.md`).
-- **K1. CoRe** tests data dependence, control dependence and information flow. Its evaluation split is never changed.
-  Overlaps are removed from training, and a run is invalidated if overlap is found after training.
+- **K1. CoRe and SV-TrustEval-C.** CoRe tests data dependence, control dependence and information flow. Its evaluation split is never changed.
+  Overlaps are removed from training, and a run is invalidated if overlap is found after training. SV-TrustEval-C's role
+  is recorded in `2026-12-19-k1-sv-trusteval-c.md`.
 - **K2. A gdb tracer works on our toolchain,** with three CodeNet-specific findings:
   - GCC 14 rejects implicit declarations, which CodeNet submissions often rely on. The tracer adds `-fpermissive` to
     match the older GCC TRACED used.
@@ -39,8 +40,10 @@ human's approval, so the proposed replacement for its "Results so far" block is 
     and 100 PrimeVul pairs.
   - Both are single-seed pipeline checks, not claims.
 - **K5. The matched encoder budget is an assumption.** TRACED's accumulation of 64 is set in its DeepSpeed config. The
-  script argument and command line are not published. Under the configured DeepSpeed setup the effective batch is
-  1,024 and 10 epochs over 121,319 traces take 1,190 optimizer steps; every Fixpoint encoder arm uses exactly this.
+  script argument and command line are not published. The effective batch is 1,024, assuming DeepSpeed's accumulation
+  of 64 applied and the script's default per-device batch of 8. Under that assumption, 10 epochs over 121,319 traces
+  take 1,190 optimizer steps; this is an upper bound for unpacked sequences, before TRACED's sequence packing. Every
+  Fixpoint encoder arm uses exactly this budget.
 
 ## Proposed replacement for docs/PLAN.md "Results so far" (needs human approval)
 
@@ -56,6 +59,17 @@ human's approval, so the proposed replacement for its "Results so far" block is 
   and docs/power.md wait on 3-seed runs.
 - **K4 prepared.** Encoder and LLM pilots pre-registered (docs/preregistration/K4-*.md); not run.
 - **K5 done.** Matched encoder budget: C-only CodeNet, 121,319 examples, 10 epochs, max length 1024, effective batch
-  1,024, 1,190 optimizer steps (assumes TRACED's DeepSpeed accumulation of 64), from unixcoder-base-nine. CodeI/O's
+  1,024, 1,190 optimizer steps (assumes DeepSpeed accumulation 64 and the default per-device batch 8; upper bound for
+  unpacked sequences), from unixcoder-base-nine. CodeI/O's
   stage-2 step count is unresolved (the paper's numbers disagree).
 ```
+
+Companion edits, so docs/PLAN.md stays consistent if the block above is adopted:
+
+- **"PDBERT-style arm" paragraph (Phase 4, around line 286).** It still says the arm trains "only on our dependency
+  facts (From/Inout)". Replace that with statement-level control and data dependence from a PDG, as in K1.
+- **ExecVerify paragraph (around line 301).** It still says ExecVerify's recipe "serves as the execution control for
+  Fixpoint RL". Say instead that ExecVerify is reproduced as a reference, and that E9's control is CodeI/O-style I/O
+  prediction unless the human adds an ExecVerify-style arm.
+- **"Still open" list (around lines 509 to 512).** Drop the TRACED corpus-size and steps item, which K5 resolved. Keep
+  SemCoder's item until its budget is checked against the repository.

@@ -1,0 +1,16 @@
+Reviewed: daaa73f502dda04be113c3d8f0bd8678d3540557
+VERDICT: APPROVE
+
+No blockers or majors. The change is docs and task-status front matter only, leaves `docs/PLAN.md` untouched for human approval, preserves `docs/plan_index.yaml` schema invariants, accurately transcribes the K1–K5 decision logs and K3 test-set standard errors (`1.96` D2A, `2.16` ReVeal, `0.91` Devign), and satisfies `scripts/status/narrate.sh` requirements in `docs/status/STATUS.md`.
+
+- **minor**, `docs/status/kickoff-results.md:45-61` (and `docs/status/STATUS.md:31`): The proposed `docs/PLAN.md` update replaces only the "Results so far" block, without noting three other passages in `docs/PLAN.md` that will contradict or lag behind it (`docs/PLAN.md:286` still specifies training the PDBERT-style arm "only on our dependency facts (From/Inout)"; `docs/PLAN.md:301` still says ExecVerify's recipe "serves as the execution control for Fixpoint RL"; `docs/PLAN.md:509-512` still lists confirming SemCoder's and TRACED's budgets as open). The proposed block also omits `SV-TrustEval-C` (`docs/decisions/2026-12-19-k1-sv-trusteval-c.md`, the fourth K1 decision entry) and drops the SemCoder / CodeI/O stage-1 budget summary that the previous "Results so far" block carried.
+  - Concrete failure scenario: If the human applies only the proposed replacement block to `docs/PLAN.md`, the authoritative plan becomes internally contradictory on both the PDBERT arm and E9's execution control.
+  - Suggested fix: Add a short note in `docs/status/kickoff-results.md` listing `docs/PLAN.md:286`, `docs/PLAN.md:301`, and `docs/PLAN.md:509-512` as companion edits when the human updates `docs/PLAN.md`, and mention `SV-TrustEval-C` alongside CoRe in the K1 bullet.
+
+- **minor**, `docs/status/kickoff-results.md:40-42,58-60` and `docs/plan_index.yaml:70-71`: The K5 summaries state that `1,024` effective batch and `1,190` steps assume TRACED's DeepSpeed accumulation of 64, omitting the other two caveats recorded in `docs/decisions/2026-12-19-k5-reference-facts.md` (per-device batch `8` is only the unconfirmed script default, and `1,190` is an unpacked upper bound before TRACED's sequence packing).
+  - Concrete failure scenario: A reader consulting only `docs/PLAN.md` or `docs/plan_index.yaml` could treat per-device batch `8` and unpacked step count `1,190` as confirmed from the TRACED paper.
+  - Suggested fix: Expand the parenthetical to note default per-device batch `8` and unpacked sequences alongside DeepSpeed accumulation `64`.
+
+- **minor**, `agent-tasks/dashboard.md:9`: All other merged M0/setup tasks (`multi-agent`, `agent-helpers`, `balance-tasks`, `fairness-checker`, etc.) were updated to `status: done`, but `agent-tasks/dashboard.md` remains `status: in_progress` because it landed inside PR 1 (`setup/multi-agent`) rather than a `codex/dashboard` PR, so `scripts/dashboard/build.py` did not auto-close it.
+  - Concrete failure scenario: The dashboard undercounts completed tasks by 1 and will emit amber `schedule` drift on `agent-tasks/dashboard.md` once its last commit is more than 7 days old.
+  - Suggested fix: Update `agent-tasks/dashboard.md` to `status: done` and `done: 2026-12-19` via `scripts/agents/task_status.py --set dashboard done`.

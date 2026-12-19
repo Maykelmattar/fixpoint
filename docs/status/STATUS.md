@@ -28,7 +28,7 @@
 
 1. **PR 13:** approve the K4 pre-registrations (`docs/preregistration/K4-encoder.md`, `K4-llm.md`), then merge.
 2. **CodeNet download** (about 8 GB, `Project_CodeNet.tar.gz`), for K2's 100-program validation.
-3. **docs/PLAN.md:** adopt the proposed "Results so far" text in docs/status/kickoff-results.md, which includes the PDBERT-arm refinement.
+3. **docs/PLAN.md:** adopt the proposed "Results so far" text in docs/status/kickoff-results.md, which includes the PDBERT-arm refinement and three companion edits so PLAN.md stays consistent.
 4. **ExecVerify:** keep it as a reproduction target only, or add an ExecVerify-style arm.
 5. **PR 1:** add `human-approved` after reviewing the two protected configs.
 6. **Cluster runs:** K3's `run_seeds.sh`, M0's smoke run and the K4 pilots. Agents never run cluster jobs.

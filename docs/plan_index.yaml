@@ -68,7 +68,7 @@ checks:
   title: Confirm reference facts
   output: Values recorded in the decision log
   status: done
-  note: Matched encoder budget fixed at effective batch 1,024 and 1,190 steps, assuming DeepSpeed accumulation applied. CodeI/O stage-2 steps are unresolved because the paper is inconsistent. See docs/decisions/2026-12-19-k5-reference-facts.md.
+  note: Matched encoder budget fixed at effective batch 1,024 and 1,190 steps, assuming DeepSpeed accumulation 64 and the default per-device batch 8 (upper bound before sequence packing). CodeI/O stage-2 steps are unresolved because the paper is inconsistent. See docs/decisions/2026-12-19-k5-reference-facts.md.
 
 research_questions:
 - id: RQ1

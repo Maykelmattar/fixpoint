@@ -6,10 +6,10 @@ plan_sections: ["Fairness rules for every decision", "Evaluation rules", "Experi
 experiments: []
 agent: codex
 risk: high                   # drift rules and the pre-registration check are high risk; the page is low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-18
-done: null
+done: 2026-12-19
 ---
 
 # Goal
