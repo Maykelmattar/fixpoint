@@ -1,0 +1,5 @@
+Reviewed: 8114531bba2dba8870d6f3b2b3348b11a204bc44
+VERDICT: APPROVE
+
+- **minor** `docs/decisions/2026-12-19-k5-reference-facts.md:19` — The reference table still marks accumulation 64 as confirmed and claims it overrides the script’s CLI default, contradicting the correction at line 99. Someone copying the table into an experiment configuration could mistake the script argument for a verified setting. Incorporate the correction directly into the table and corresponding derivations.
+- **minor** `docs/decisions/2026-12-19-k5-reference-facts.md:100` — The 1,190-update estimate assumes partial gradient accumulation is flushed at every epoch boundary. Continuous accumulation over 75,830 micro-batches yields 1,184 complete updates, or 1,185 with a final flush. Explicitly document the per-epoch flush assumption and retain 1,190 as Fixpoint’s chosen budget.
