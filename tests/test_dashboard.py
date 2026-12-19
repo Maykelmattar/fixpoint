@@ -671,3 +671,13 @@ def test_archived_review_is_not_a_reviewer(repo: Path) -> None:
     data = build(repo)
     assert "claude.prev" not in data["agents"]
     assert not any(event["type"] == "review" for event in data["activity"])
+
+
+def test_trailing_globstar_matches_bare_directory() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/dashboard"))
+    from drift import matches
+
+    assert matches("targets/oscs/khash", "**/khash/**")
+    assert matches("data/nginx", "**/nginx*/**")
+    assert matches("targets/oscs/khash/a.c", "**/khash/**")
+    assert not matches("targets/oscs/khash_other/main.c", "**/khash/**")

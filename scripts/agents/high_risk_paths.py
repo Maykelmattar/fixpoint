@@ -16,7 +16,7 @@ def patterns(glob: str) -> set[str]:
     """fnmatch treats ** like *; also let `**/` match zero directories."""
     before, marker, after = glob.partition("**/")
     if not marker:
-        return {glob}
+        return {glob, glob[:-3]} if glob.endswith("/**") else {glob}
     return {before + part + tail for tail in patterns(after) for part in ("", marker)}
 
 
