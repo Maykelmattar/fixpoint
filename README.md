@@ -91,6 +91,10 @@ LOCAL_API_KEY=EMPTY uv run vf-eval static-facts -m Qwen/Qwen3-1.7B --env.agent.h
 
 ## On the cluster (Apptainer/Singularity)
 
+Start with the [M0 and K4 runbook](docs/cluster.md) for image builds, the clamp and two-GPU
+smoke checks, pilot data preparation and matched runs. The general commands below use the
+default image paths.
+
 ```bash
 apptainer build containers/analyzers.sif containers/analyzers.def   # Frama-C 32.1 from opam + plugin + CLI
 apptainer build containers/train.sif containers/train.def           # prime-rl's image + static-facts
@@ -98,13 +102,13 @@ apptainer build containers/train.sif containers/train.def           # prime-rl's
 # targets from an open-source-case-studies checkout, mounted at /oscs
 apptainer run -B $PWD:/fixpoint -B $OSCS:/oscs containers/analyzers.sif import-oscs /oscs/* --out /fixpoint/targets/oscs
 OSCS=$OSCS sbatch --array=0-$(( $(ls targets/oscs/*.yaml | wc -l) - 1 )) scripts/extract.sbatch targets/oscs
-apptainer run -B $PWD:/fixpoint -B $OSCS:/oscs containers/analyzers.sif tasks /fixpoint/out/*/*/facts.jsonl --out /fixpoint/tasks/train.jsonl
+# Use a reviewed, decontaminated training manifest as in docs/cluster.md. Never pool all OSCS outputs.
 
-sbatch scripts/train.sbatch training/rl.toml                        # RL; add training/smoke.toml for a 3-step check
-scripts/export.sh runs/rl/checkpoints/step_300                       # -> .../weights, for code-bench
+sbatch scripts/train.sbatch training/rl.toml  # full run after preparing tasks/train.jsonl
+scripts/export.sh "runs/rl/${RUN_NAME:?set the prime-rl run name}/checkpoints/step_300"
 ```
 
-Monitoring: prime-rl's file monitor writes `runs/rl/monitors/file/metrics.jsonl`. The local dashboard serves it on port 7788 (`apptainer exec -B $PWD:/fixpoint containers/train.sif /app/.venv/bin/dashboard /fixpoint/runs`); add `--monitors.wandb` for Weights & Biases.
+Monitoring: prime-rl's file monitor writes `runs/rl/<run-name>/monitors/file/metrics.jsonl`. The local dashboard serves it on port 7788 (`apptainer exec -B $PWD:/fixpoint containers/train.sif /app/.venv/bin/dashboard /fixpoint/runs`); add `--monitors.wandb` for Weights & Biases.
 
 Keep train and eval tasks from different projects (`tasks/train.jsonl`, `tasks/eval.jsonl` in `training/rl.toml`), so evaluation measures transfer to unseen code.
 

@@ -1,0 +1,3 @@
+# The second file is a training-only permutation of the first.
+runs/k4/fixpoint.jsonl
+runs/k4/shuffled.jsonl

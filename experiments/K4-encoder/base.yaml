@@ -1,0 +1,19 @@
+model: microsoft/unixcoder-base-nine
+seed: 42
+data:
+  manifest: experiments/K4-encoder/train.txt
+  decontamination_log: runs/k4/decontamination.log
+  num_examples: 256
+  family: reachability
+max_steps: 64
+batch_size: 4
+max_length: 512
+optimizer: AdamW
+lr: 2.0e-5
+mlm_probability: 0.15
+gpus: 1
+precision: fp32
+selection: {split: valid, pretraining: final}
+benchmarks:
+  ReVeal: {harness: code-bench/benchmarks/traced/run.sh, metric: F1, seed: 42}
+  PrimeVul: {split: chronological, subset: first_complete_pairs, pairs: 100, metric: pairwise_accuracy}
