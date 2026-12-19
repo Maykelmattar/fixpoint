@@ -171,7 +171,7 @@ export PYTHON
 export SEED=42
 unset SMOKE DEVICE
 sha256sum --check runs/k4/inputs.sha256
-gpu=(srun --partition="$SBATCH_PARTITION" --account="$SBATCH_ACCOUNT" --nodes=1 --ntasks=1 --gres=gpu:1 --time=12:00:00)
+gpu=(srun --partition="$SBATCH_PARTITION" --account="$SBATCH_ACCOUNT" --nodes=1 --ntasks=1 --gres=gpu:1 --cpus-per-task=8 --mem=64G --time=12:00:00)
 for arm in mlm fixpoint; do
     "${gpu[@]}" "$PYTHON" experiments/K4-encoder/pretrain.py "$arm" 2>&1 | tee "runs/k4/$arm-pretrain.log"
 done
