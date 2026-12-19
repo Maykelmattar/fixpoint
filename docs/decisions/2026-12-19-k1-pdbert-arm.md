@@ -6,4 +6,4 @@
 
 **Fairness.** Rules 1, 4 and 6 apply unchanged: the arm differs from Fixpoint only in the training signal (`allowed_differences: [stage_a.objective]`), shares the decontaminated corpus and the matched budget fixed by K5.
 
-**What would change it.** If From/Inout coverage on the corpus is too low to build the objective at TRACED's budget (measured in M2), the arm uses PDBERT's released checkpoint through our harness instead, stated as a limitation.
+**What would change it.** If From/Inout coverage on the corpus is too low to build the objective at TRACED's budget (measured in M2), the matched arm is not run and the paper does not claim that Fixpoint adds value beyond dependencies. PDBERT's released checkpoint may still be evaluated through our harness, but only as a separate reference row, never as the matched arm: it differs in pretraining data and compute.
