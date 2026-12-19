@@ -23,10 +23,10 @@ class DriftItem:
 
 @cache
 def patterns(glob: str) -> set[str]:
-    """fnmatch treats ** like *, so also expand every optional directory prefix."""
+    """fnmatch treats ** like *, so also expand every optional directory prefix; a trailing /** also matches the bare directory."""
     before, marker, after = glob.partition("**/")
     if not marker:
-        return {glob}
+        return {glob, glob[:-3]} if glob.endswith("/**") else {glob}
     return {before + part + tail for tail in patterns(after) for part in ("", marker)}
 
 
@@ -43,6 +43,8 @@ def fairness(state: State) -> list[DriftItem]:
         counts = group["counts"]
         if len(set(counts.values())) > 1:
             issues.append(f"Unequal result counts {counts}")
+        if len(group["splits"]) > 1:
+            issues.append(f"Inconsistent result splits: {', '.join(sorted(map(str, group['splits'])))}")
         for arm in group["arms"]:
             if "test" in str(arm["split"]).lower():
                 issues.append(f"{arm['name']} selects on {arm['split']}")
@@ -75,6 +77,16 @@ def protocol(state: State) -> list[DriftItem]:
     for pr in state["prs"]:
         if pr["state"] != "OPEN" and (pr.get("mergedAt") or "") < "2026-12-18":
             continue
+        if pr.get("history_unavailable"):
+            items.append(
+                DriftItem(
+                    "availability",
+                    "amber",
+                    pr["headRefName"],
+                    pr["url"],
+                    "Pre-registration history unavailable. Treating all changed plans as existing.",
+                )
+            )
         if "human-approved" in pr["labels"]:
             continue
         for path in pr["paths"]:
@@ -88,7 +100,7 @@ def protocol(state: State) -> list[DriftItem]:
 
 
 def summarize(target: dict, record: dict) -> dict:
-    values = list(record.get("seeds", {}).values())
+    values = [v for v in record.get("seeds", {}).values() if not isinstance(v, bool)]
     mean = statistics.mean(values) if values else None
     std = statistics.stdev(values) if len(values) > 1 else (0 if values else None)
     passed = None
@@ -136,7 +148,9 @@ def schedule(state: State) -> list[DriftItem]:
 
 def gate_delta(group: dict) -> Decimal | None:
     gate = group.get("gate")
-    if not gate or not group["seeds"] or not all(arm["complete"] for arm in group["arms"]):
+    if not gate or not group["seeds"] or len(group["splits"]) > 1:
+        return None
+    if not all(arm["complete"] for arm in group["arms"]):
         return None
     scores = {arm["name"]: arm["metrics"].get(gate["metric"], []) for arm in group["arms"]}
     left, right = scores.get(gate["arm"], []), scores.get(gate["baseline"], [])

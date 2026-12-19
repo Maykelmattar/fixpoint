@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Usage: [BASE=origin/<branch>] scripts/agents/update-task.sh <agent> <task-slug> "<what changed>"
+# After review fixes in the task worktree: test, commit (same guard as finish-task.sh: scripts/agents/guard-staged.sh), push (never
+# force), re-run the risk-based reviews on the open PR.
+set -euo pipefail
+agent="$1"; slug="$2"; msg="${3:-address review findings}"
+root="$(git rev-parse --show-toplevel)"
+source "$root/configs/agents.env"
+dir="${root}-wt/${agent}-${slug}"
+cd "$dir"
+uv run ruff check .
+uv run pytest -q
+git add -A
+"$root/scripts/agents/guard-staged.sh"
+git diff --cached --quiet && { echo "Nothing to commit." >&2; exit 1; }
+git commit -m "fix(${slug}): ${msg} [${agent}]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git push
+cd "$root"
+scripts/agents/review.sh "${agent}/${slug}"
