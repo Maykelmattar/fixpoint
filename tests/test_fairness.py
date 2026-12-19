@@ -73,6 +73,34 @@ def test_allowed_section_cannot_override_budget(
     assert f"unixcoder={control} fixpoint={model}" in run.stdout
 
 
+@pytest.mark.parametrize("allowed", ["orchestrator.train", "orchestrator.train.source"])
+def test_allowed_toml_sources_cannot_override_budget(group: Path, allowed: str) -> None:
+    arms = [{"name": name, "config": f"{name}.toml"} for name in ("control", "model")]
+    update(group, arms=arms, allowed_differences=[allowed])
+    for arm in arms:
+        (group.parent / arm["config"]).write_text(
+            'selection.split = "valid"\n[[orchestrator.train.source]]\n'
+            f'name = "{arm["name"]}"\nmax_samples = 1000\n'
+        )
+    assert check(group).returncode == 0
+    model = group.parent / "model.toml"
+    model.write_text(model.read_text().replace("1000", "50000"))
+    run = check(group)
+    assert run.returncode == 1
+    assert "orchestrator.train.source[0].max_samples" in run.stdout
+    assert "control=1000 model=50000" in run.stdout
+    assert "source[0].name" not in run.stdout
+
+
+def test_budget_segment_with_list_indices(group: Path) -> None:
+    update(group, allowed_differences=["stage_a"])
+    update(group.parent / "control.yaml", stage_a={"decoding": [[{"method": "greedy"}]]})
+    update(group.parent / "model.yml", stage_a={"decoding": [[{"method": "sample"}]]})
+    run = check(group)
+    assert run.returncode == 1
+    assert "stage_a.decoding[0][0].method" in run.stdout
+
+
 @pytest.mark.parametrize("entry", ["optimizer", "stage_a.LR", "training.Decoding.method"])
 def test_budget_allowance_rejected_even_for_identical_arms(group: Path, entry: str) -> None:
     update(group, allowed_differences=[entry])
@@ -106,6 +134,22 @@ def test_seeds(group: Path) -> None:
     assert "seeds" in run.stdout
 
 
+def test_seed_types_must_match(group: Path) -> None:
+    update(group, seeds=[True], arm_seeds={"fixpoint": [1]})
+    run = check(group)
+    assert run.returncode == 1
+    assert "different arm_seeds: unixcoder=[True] fixpoint=[1]" in run.stdout
+
+
+def test_nested_flag_types_must_match(group: Path) -> None:
+    update(group.parent / "control.yaml", flags=[True, {"bf16": False}])
+    update(group.parent / "model.yml", flags=[1, {"bf16": 0}])
+    run = check(group)
+    assert run.returncode == 1
+    assert "flags[0]: unixcoder=True fixpoint=1" in run.stdout
+    assert "flags[1].bf16: unixcoder=False fixpoint=0" in run.stdout
+
+
 def test_partial_seed_override_uses_group_default(group: Path) -> None:
     update(group, arm_seeds={"unixcoder": [42, 43, 44]})
     assert check(group).returncode == 0
@@ -123,6 +167,16 @@ def test_split(group: Path, split: str) -> None:
     else:
         assert run.returncode == 1
         assert "selection.split" in run.stdout
+
+
+@pytest.mark.parametrize("split", [{"eval": "test"}, {"eval": ["valid", "heldout_TEST_split"]}])
+def test_nested_test_split(group: Path, split: dict) -> None:
+    for arm in ("control.yaml", "model.yml"):
+        update(group.parent / arm, selection={"split": split})
+    run = check(group)
+    assert run.returncode == 1
+    assert "selection.split.eval" in run.stdout and "contains test" in run.stdout
+    assert "missing selection.split" not in run.stderr
 
 
 def test_missing_split_in_one_arm(group: Path) -> None:
@@ -170,6 +224,16 @@ def test_manifest(group: Path, entry: str, category: str | None) -> None:
         assert entry in run.stdout and category in run.stdout
         assert "configs/m.txt line 3" in run.stdout
         assert len(run.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("manifest", [{"train": "configs/m.txt"}, ["configs/m.txt"]])
+def test_manifest_must_be_a_path(group: Path, manifest: object) -> None:
+    (group.parents[2] / "configs/m.txt").write_text("code-bench/data/traced/vul_detect/devign/test_func.csv\n")
+    for arm in ("control.yaml", "model.yml"):
+        update(group.parent / arm, data={"manifest": manifest})
+    run = check(group)
+    assert run.returncode == 1
+    assert "expected a path for data.manifest" in run.stdout
 
 
 def test_missing_manifest(group: Path) -> None:

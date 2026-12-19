@@ -4,6 +4,7 @@
 import argparse
 import fnmatch
 import posixpath
+import re
 import sys
 import tomllib
 from copy import deepcopy
@@ -15,6 +16,7 @@ from typing import Any
 import yaml
 
 type Config = dict[str, Any]
+LIST_INDEX = re.compile(r"\[\d+\]")
 MISSING = object()
 INPUT_ERRORS = (OSError, ValueError, yaml.YAMLError, KeyError, TypeError)
 
@@ -89,18 +91,38 @@ def _load_config(path: Path, root: Path | None, stack: tuple[Path, ...] = ()) ->
 def flatten(config: Config) -> Config:
     flat = {}
 
-    def visit(table: Config, prefix: str) -> None:
-        for key, value in table.items():
-            name = f"{prefix}{key}"
-            if isinstance(value, dict) and value:
-                visit(value, name + ".")
-            elif name in flat:
-                raise ValueError(f"ambiguous dotted key {name}")
-            else:
-                flat[name] = value
+    def visit(value: Any, name: str) -> None:
+        if isinstance(value, dict) and value:
+            for key, child in value.items():
+                visit(child, f"{name}.{key}")
+        elif isinstance(value, list) and value:
+            for index, child in enumerate(value):
+                visit(child, f"{name}[{index}]")
+        elif name in flat:
+            raise ValueError(f"ambiguous dotted key {name}")
+        else:
+            flat[name] = value
 
-    visit(config, "")
+    for key, value in config.items():
+        visit(value, str(key))
     return flat
+
+
+def at_or_below(key: str, prefix: str) -> bool:
+    if not key.startswith(prefix):
+        return False
+    return key == prefix or key[len(prefix)] == "." or LIST_INDEX.match(key, len(prefix)) is not None
+
+
+def same_value(left: Any, right: Any) -> bool:
+    """Compare config leaves and seed lists without equating booleans and integers."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, list):
+        return len(left) == len(right) and all(same_value(a, b) for a, b in zip(left, right))
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_value(value, right[key]) for key, value in left.items())
+    return left == right
 
 
 def budget_segments(root: Path) -> set[str]:
@@ -113,7 +135,7 @@ def budget_segments(root: Path) -> set[str]:
 
 def compare(arms: dict[str, Config], allowed: list[str], budget: set[str], report: Report) -> None:
     def is_budget_key(key: str) -> bool:
-        return any(segment in budget for segment in key.lower().split("."))
+        return any(segment in budget for segment in LIST_INDEX.sub("", key).lower().split("."))
 
     if not isinstance(allowed, list) or not all(isinstance(key, str) for key in allowed):
         raise ValueError("expected a list of allowed_differences")
@@ -122,16 +144,18 @@ def compare(arms: dict[str, Config], allowed: list[str], budget: set[str], repor
             report.error(f"allowed_differences cannot include budget key {entry}")
 
     for key in sorted({key for config in arms.values() for key in config}):
-        covered = any(key == prefix or key.startswith(prefix + ".") for prefix in allowed)
+        covered = any(at_or_below(key, prefix) for prefix in allowed)
         if covered and not is_budget_key(key):
             continue
         values = {name: config.get(key, MISSING) for name, config in arms.items()}
         first = next(iter(values.values()))
-        if any(type(value) is not type(first) or value != first for value in values.values()):
+        if any(not same_value(value, first) for value in values.values()):
             details = " ".join(f"{name}={'<missing>' if v is MISSING else repr(v)}" for name, v in values.items())
             reason = "arms differ outside allowed_differences"
             if covered:
                 reason = "allowed_differences cannot override budget key"
+            elif index := LIST_INDEX.search(key):
+                reason += f" in list {key[:index.start()]}"
             report.error(f"{reason}: {key}: {details}")
 
 
@@ -184,7 +208,7 @@ def check_seeds(group: Config, report: Report) -> None:
     if overrides.keys() - seeds.keys():
         report.error("arm_seeds contains unknown arms")
     first = next(iter(seeds.values()))
-    if any(value != first for value in seeds.values()):
+    if any(not same_value(value, first) for value in seeds.values()):
         report.error("different arm_seeds: " + " ".join(f"{name}={value}" for name, value in seeds.items()))
 
 
@@ -206,16 +230,19 @@ def check_arms(path: Path, group: Config, report: Report) -> None:
             report.error(f"{name}: {exc}")
             continue
         arms[name] = config
-        if "selection.split" not in config:
+        splits = [key for key in config if at_or_below(key, "selection.split")]
+        if not splits:
             report.warnings.append(f"{report.group_id}: warning: {name} missing selection.split")
-        elif "test" in str(config["selection.split"]).lower():
-            report.error(f"{name}: selection.split contains test: {config['selection.split']!r}")
-        if "data.manifest" in config:
-            manifest = config["data.manifest"]
-            if isinstance(manifest, str) and manifest:
-                manifests.add(manifest)
-            else:
+        for key in splits:
+            if "test" in str(config[key]).lower():
+                report.error(f"{name}: {key} contains test: {config[key]!r}")
+        manifest_keys = [key for key in config if at_or_below(key, "data.manifest")]
+        if manifest_keys:
+            manifest = config.get("data.manifest")
+            if manifest_keys != ["data.manifest"] or not isinstance(manifest, str) or not manifest:
                 report.error(f"{name}: expected a path for data.manifest")
+            else:
+                manifests.add(manifest)
 
     compare(arms, group.get("allowed_differences", []), budget_segments(root), report)
     if manifests:
