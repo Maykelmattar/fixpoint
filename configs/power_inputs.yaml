@@ -1,0 +1,30 @@
+- target: traced-d2a
+  n_test: 618
+  metric: Acc
+  seeds:
+    42: 60.7
+- target: unixcoder-d2a
+  n_test: 618
+  metric: Acc
+  seeds:
+    42: 60.4
+- target: traced-devign
+  n_test: 2732
+  metric: Acc
+  seeds:
+    42: 64.6
+- target: unixcoder-devign
+  n_test: 2732
+  metric: Acc
+  seeds:
+    42: 65.8
+- target: traced-reveal
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 45.1
+- target: unixcoder-reveal
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 44.1

@@ -6,7 +6,7 @@ plan_sections: ["Before kickoff: K1", "Experiment matrix"]
 experiments: [E2, E3]
 agent: claude
 risk: high
-status: in_progress
+status: in_review
 blocked_reason: ""
 created: 2026-12-19
 done: null
