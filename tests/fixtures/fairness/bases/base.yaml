@@ -1,0 +1,2 @@
+optimizer: {lr: 0.00002, decay: 0.1}
+selection: {split: valid}

@@ -1,0 +1,7 @@
+id: E2
+comparison: matched training budgets
+allowed_differences: []
+arms:
+  - {name: unixcoder, config: control.yaml}
+  - {name: fixpoint, config: model.yml}
+seeds: [42, 43, 44]

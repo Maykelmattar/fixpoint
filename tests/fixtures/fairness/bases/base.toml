@@ -1,0 +1,5 @@
+[optimizer]
+lr = 2e-5
+decay = 0.1
+[selection]
+split = "valid"

@@ -6,7 +6,7 @@ plan_sections: ["Fairness rules for every decision 1, 5, 8", "Evaluation rules 3
 experiments: []
 agent: codex
 risk: high
-status: todo
+status: in_review
 blocked_reason: ""
 created: 2026-12-18
 done: null
@@ -38,3 +38,8 @@ done: null
 
 # Constraints
 Do not modify `configs/protected_data.yaml`. Standard library + PyYAML only. `uv run ruff check .` and `uv run pytest -q` pass.
+
+# Review round 1 (setup-branch reviews by Codex and Gemini): implement and test
+9. Budget keys: read `configs/fairness_policy.yaml` (`budget_segments`). A differing flattened key fails even when `allowed_differences` covers it if any of its dotted segments (lowercased) is a budget segment; an `allowed_differences` entry that is itself a budget key is reported. Tests: `allowed_differences: [optimizer]` with an `optimizer.lr` difference fails; `[training]` with a `training.max_steps` difference fails; `[stage_a]` with a `stage_a.objective` difference passes; `[stage_a]` with a `stage_a.batch_size` difference fails; `[stage_a.objective]` with a `stage_a.objective` difference still passes.
+10. Expose `load_config(path: Path) -> tuple[dict, list[Path]]`: the include-resolved config and every file read (includes first), for reuse by the dashboard. Test it on the include fixtures.
+11. A missing arm config, include, or `configs/fairness_policy.yaml` is a reported problem (exit 1), never a traceback. Test each.

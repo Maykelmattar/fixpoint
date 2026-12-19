@@ -37,9 +37,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --frozen --no-default-groups --group dev
       - name: check experiment groups
-        run: |
-          if [ ! -f scripts/fairness/check_group.py ]; then echo "check_group.py not built yet (T2)"; exit 0; fi
-          uv run python scripts/fairness/check_group.py --all experiments/
+        run: uv run python scripts/fairness/check_group.py --all experiments/
 
   preregistration:
     runs-on: ubuntu-latest
