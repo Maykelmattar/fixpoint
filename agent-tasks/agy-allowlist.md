@@ -1,6 +1,6 @@
 ---
 id: agy-allowlist
-title: Fewer empty Gemini reviews (wider read-only allow-list, one command at a time)
+title: "Fewer empty Gemini reviews (read_file-only review instruction, wider read-only allow-list)"
 milestone: M0
 plan_sections: []
 experiments: []

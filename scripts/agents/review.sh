@@ -54,7 +54,7 @@ size=$(wc -c < "$out/diff.patch")
 if [ "$size" -gt 200000 ]; then echo "Diff is ${size} bytes; split the task." >&2; exit 1; fi
 # The full prompt goes to a file: a single command-line argument is capped at 128 KB on Linux.
 { cat "$root/.github/REVIEW_PROMPT.md"; printf '\n<diff>\n'; cat "$out/diff.patch"; printf '</diff>\n'; } > "$out/review.prompt.md"
-prompt="Read the file $out/review.prompt.md: it holds your review instructions and the diff under review. Follow those instructions exactly. Use read_file, or run one plain read-only command at a time (no &&, ;, | or redirection: chained commands are denied in headless mode); your answer is the review in the output format given there. The current directory is a checkout of the reviewed branch, for context only."
+prompt="Read the file $out/review.prompt.md: it holds your review instructions and the diff under review. Follow those instructions exactly. Use only the read_file tool: do not run any shell command and do not write any file (shell commands are denied in headless mode and end the review); your answer is the review in the output format given there. The current directory is a checkout of the reviewed branch, for context only."
 tmp="$(mktemp -d)"
 body="$(mktemp)"
 trap 'rm -f -- "$body"; git -C "$root" worktree remove --force "$tmp" 2>/dev/null || true' EXIT
