@@ -2,6 +2,9 @@ import importlib.util
 import json
 import random
 import subprocess
+import sys
+
+import pytest
 import yaml
 from pathlib import Path
 
@@ -72,7 +75,7 @@ def test_power_collect_emits_plan_index_primevul_targets(tmp_path):
     spec = importlib.util.spec_from_file_location("power_collect", ROOT / "scripts/power/collect.py")
     collect = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(collect)
-    (tmp_path / "score.json").write_text(json.dumps({"task": "primevul", "n_test": 321, "F1": 0.4, "paired": {"P-C": 0.016}}))
+    (tmp_path / "score.json").write_text(json.dumps({"task": "primevul", "n_test": 321, "n_paired": 12, "F1": 0.4, "paired": {"P-C": 0.016}}))
     collect.record(tmp_path, "unixcoder", 7)
     results = [json.loads(path.read_text()) for path in tmp_path.glob("result-*.json")]
     assert {row["target"] for row in results} == {"unixcoder-primevul-f1", "unixcoder-primevul-pc"}
@@ -85,3 +88,40 @@ def test_runner_parses_as_bash():
     runner = ROOT / "code-bench/benchmarks/primevul/run.sh"
     result = subprocess.run(["bash", "-n", str(runner)], check=False)
     assert result.returncode == 0
+
+
+def test_power_collect_round_trip_keeps_primevul_sizes(tmp_path):
+    spec = importlib.util.spec_from_file_location("power_collect_rt", ROOT / "scripts/power/collect.py")
+    collect = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(collect)
+    for seed in (1, 2):
+        run = tmp_path / "runs" / f"seed{seed}"
+        run.mkdir(parents=True)
+        (run / "score.json").write_text(json.dumps(
+            {"task": "primevul", "n_test": 321, "n_paired": 12, "F1": 0.4, "paired": {"P-C": 0.016 * seed}}))
+        collect.record(run, "unixcoder", seed)
+    out = tmp_path / "inputs.yaml"
+    subprocess.run([sys.executable, str(ROOT / "scripts/power/collect.py"), "--runs", str(tmp_path / "runs"),
+                    "--output", str(out)], check=True)
+    rows = {row["target"]: row for row in yaml.safe_load(out.read_text())}
+    assert rows["unixcoder-primevul-f1"]["n_test"] == 321 and rows["unixcoder-primevul-f1"]["metric"] == "F1"
+    assert rows["unixcoder-primevul-pc"]["n_test"] == 12 and rows["unixcoder-primevul-pc"]["metric"] == "P-C"
+    assert rows["unixcoder-primevul-pc"]["seeds"] == {1: 1.6, 2: 3.2}
+
+
+def test_pairs_without_commit_id_fail_loudly():
+    rows = [{"target": 1, "pred": 1}, {"target": 0, "pred": 0}]
+    with pytest.raises(ValueError, match="row index 0"):
+        score.select_pairs(rows, None)
+
+
+def test_prepare_smoke_keeps_whole_pairs(tmp_path):
+    for split, n in (("train", 300), ("valid", 70), ("test", 70), ("test_paired", 40)):
+        rows = [{"target": int(i % 2 == 0), "commit_id": f"c{i // 2}", "func": "int f;"} for i in range(n)]
+        (tmp_path / f"primevul_{split}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    subprocess.run([sys.executable, "-I", str(ROOT / "code-bench/benchmarks/primevul/prepare_smoke.py"),
+                    "--data", str(tmp_path)], check=True, capture_output=True)
+    paired = [json.loads(line) for line in (tmp_path / "smoke/primevul_test_paired.jsonl").read_text().splitlines()]
+    assert len(paired) == 32
+    assert len(score.select_pairs(paired, None)[0]) == 32
+    assert len((tmp_path / "smoke/primevul_train.jsonl").read_text().splitlines()) == 256

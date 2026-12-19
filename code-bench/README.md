@@ -81,8 +81,8 @@ another checkpoint). Not tested end to end here: this machine has no torch; the 
 the first execution.
 The runner predicts both `primevul_test.jsonl` and `primevul_test_paired.jsonl`. The paired test is
 sliced with `PAIRS=N` in file order and records `selected_pairs.json`.
-The release archive is `data/raw/primevul/primevul.zip`; fetch_data.sh refuses to unpack until its
-human-approved SHA-256 replaces the placeholder.
+`scripts/fetch_data.sh primevul` downloads the four JSONL files the runner needs from the original release
+(458 MB; sizes pinned) and writes the `SMOKE=1` subset to `data/primevul/smoke`.
 
 ### Verified locally
 

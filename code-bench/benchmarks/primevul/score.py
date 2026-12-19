@@ -36,8 +36,8 @@ def select_pairs(rows: list[dict], count: int | None) -> tuple[list[dict], list[
         labels = {int(first["target"]), int(second["target"])}
         if labels != {0, 1}:
             raise ValueError(f"Invalid pair at row index {2 * index}: labels must be {{1, 0}}")
-        if first.get("commit_id") != second.get("commit_id"):
-            raise ValueError(f"Invalid pair at row index {2 * index}: commit_id values differ")
+        if not first.get("commit_id") or first.get("commit_id") != second.get("commit_id"):
+            raise ValueError(f"Invalid pair at row index {2 * index}: commit_id missing or different")
     if count is not None and count > pair_count:
         raise ValueError(f"Requested {count} pairs, but only {pair_count} exist")
     selected_count = pair_count if count is None else count
@@ -91,6 +91,7 @@ def main() -> None:
     pair_rows, indices = select_pairs(paired_rows, args.pairs)
     (args.run / "selected_pairs.json").write_text(json.dumps(indices, indent=2) + "\n")
     score = {"task": "primevul", "run": str(args.run), "n_test": len(rows), **score_rows(rows),
+             "n_paired": len(pair_rows) // 2,
              "paired": pairwise_metrics(pair_rows)}
     print(json.dumps(score, indent=2))
 

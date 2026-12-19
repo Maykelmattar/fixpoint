@@ -64,7 +64,7 @@ def main():
     optimizer = torch.optim.AdamW(groups, lr=2e-5, eps=1e-8, weight_decay=0.0)
     steps = len(train) * args.epochs
     scheduler = get_linear_schedule_with_warmup(optimizer, num_warmup_steps=min(1000, steps), num_training_steps=steps)
-    best_f1 = 0.0
+    best_f1 = -1.0  # the first evaluation always replaces any model/ left in the output directory
     args.out.mkdir(parents=True, exist_ok=True)
 
     def probability(inputs):  # the authors' Model: sigmoid of the single logit
@@ -85,8 +85,8 @@ def main():
         precision = tp / (tp + fp) if tp + fp else 0
         recall = tp / (tp + fn) if tp + fn else 0
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0
-        if f1 > best_f1 or not (args.out / "model").exists():
-            best_f1 = max(best_f1, f1)
+        if f1 > best_f1:
+            best_f1 = f1
             model.save_pretrained(args.out / "model")
             tokenizer.save_pretrained(args.out / "model")
 
