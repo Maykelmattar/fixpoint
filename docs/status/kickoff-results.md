@@ -6,7 +6,7 @@ human's approval, so the proposed replacement for its "Results so far" block is 
 | Check | Status | Output | Still open |
 | --- | --- | --- | --- |
 | K1 Novelty | done | docs/LITERATURE.md; four decision entries `docs/decisions/2026-12-19-k1-*.md` | PLAN.md wording for the PDBERT arm and ExecVerify (below) |
-| K2 Tracer | partial | `src/fixpoint/tracer.py` (gdb on `gcc -O0 -g`), `scripts/trace/validate.py`, `docs/decisions/2026-12-19-k2-tracer.md` | Validation on 100 CodeNet programs needs the CodeNet download |
+| K2 Tracer | partial | `src/fixpoint/tracer.py` (gdb on `gcc -O0 -g`), `scripts/trace/validate.py`, `docs/decisions/2026-12-19-k2-tracer.md`, `docs/status/k2-validation.md` | Validated: 89/100 complete traces. Open: keep step-capped traces truncated (99/100)? |
 | K3 Power | partial | `scripts/power/`, `configs/power_inputs.yaml` (seed 42), `docs/decisions/2026-12-19-k3-power.md` | 3-seed runs by the human (`scripts/power/run_seeds.sh`), then `docs/power.md` |
 | K4 Pilot | partial | PR 13: `experiments/K4-encoder`, `experiments/K4-llm`, both pre-registrations, `docs/cluster.md` | Human approval of the pre-registrations; cluster runs; a PrimeVul runner |
 | K5 Reference facts | done | `docs/decisions/2026-12-19-k5-reference-facts.md` | CodeI/O stage-2 steps unresolved (the paper is inconsistent) |
@@ -54,7 +54,8 @@ human's approval, so the proposed replacement for its "Results so far" block is 
   objective plus statement-level control and data dependence from a PDG (our From/Inout facts are function-level); if
   coverage is too low, no matched arm and no claim. ExecVerify is a reproduction target; E9's execution control is
   unchanged. CoRe added, with its evaluation split untouched. Entries: docs/decisions/2026-12-19-k1-*.md.
-- **K2 partial.** gdb tracer on `gcc -O0 -g -fpermissive` builds merged; validation on 100 CodeNet programs pending.
+- **K2 partial.** gdb tracer on `gcc -O0 -g -fpermissive` builds, validated on 100 CodeNet programs: 89 complete
+  traces matching native output, 10 beyond the 10,000-step cap, 1 native crash. Open: keep step-capped traces truncated.
 - **K3 partial.** Test-set SE alone is about 2 points on D2A and ReVeal, comparable to TRACED's gains; seed variance
   and docs/power.md wait on 3-seed runs.
 - **K4 prepared.** Encoder and LLM pilots pre-registered (docs/preregistration/K4-*.md); not run.

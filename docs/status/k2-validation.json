@@ -2,7 +2,7 @@
   "seed": 0,
   "requested": 100,
   "sampled": 100,
-  "timeout": 10,
+  "timeout": 60.0,
   "counts": {
     "traced_ok": 81,
     "compile_fail": 0,
@@ -26,7 +26,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 54,
+      "steps": 58,
       "error": ""
     },
     {
@@ -44,8 +44,8 @@
       "status": "timeout",
       "backend": "gdb",
       "exit_code": null,
-      "steps": 2290,
-      "error": "wall clock"
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p01579",
@@ -53,7 +53,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 1,
+      "steps": 11,
       "error": ""
     },
     {
@@ -62,7 +62,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 378,
+      "steps": 393,
       "error": ""
     },
     {
@@ -71,7 +71,7 @@
       "status": "output_mismatch",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 317,
+      "steps": 347,
       "error": ""
     },
     {
@@ -80,17 +80,17 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 1793,
+      "steps": 1801,
       "error": ""
     },
     {
       "problem_id": "p00829",
       "submission_id": "s890866214",
-      "status": "traced_ok",
+      "status": "timeout",
       "backend": "gdb",
-      "exit_code": 0,
-      "steps": 1,
-      "error": ""
+      "exit_code": null,
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p03187",
@@ -116,8 +116,8 @@
       "status": "timeout",
       "backend": "gdb",
       "exit_code": null,
-      "steps": 9569,
-      "error": "wall clock"
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p00546",
@@ -125,7 +125,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 1526,
+      "steps": 1606,
       "error": ""
     },
     {
@@ -188,7 +188,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 1120,
+      "steps": 1227,
       "error": ""
     },
     {
@@ -206,7 +206,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 362,
+      "steps": 368,
       "error": ""
     },
     {
@@ -224,7 +224,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 63,
+      "steps": 66,
       "error": ""
     },
     {
@@ -260,7 +260,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 140,
+      "steps": 141,
       "error": ""
     },
     {
@@ -296,7 +296,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 45,
+      "steps": 50,
       "error": ""
     },
     {
@@ -341,8 +341,8 @@
       "status": "timeout",
       "backend": "gdb",
       "exit_code": null,
-      "steps": 8384,
-      "error": "wall clock"
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p04022",
@@ -350,8 +350,8 @@
       "status": "timeout",
       "backend": "gdb",
       "exit_code": null,
-      "steps": 7089,
-      "error": "wall clock"
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p03402",
@@ -368,7 +368,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 155,
+      "steps": 272,
       "error": ""
     },
     {
@@ -395,7 +395,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 1,
+      "steps": 28,
       "error": ""
     },
     {
@@ -404,7 +404,7 @@
       "status": "output_mismatch",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 384,
+      "steps": 398,
       "error": ""
     },
     {
@@ -413,7 +413,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 32,
+      "steps": 66,
       "error": ""
     },
     {
@@ -449,7 +449,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 134,
+      "steps": 164,
       "error": ""
     },
     {
@@ -458,7 +458,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 4,
+      "steps": 25,
       "error": ""
     },
     {
@@ -512,7 +512,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 1,
+      "steps": 180,
       "error": ""
     },
     {
@@ -539,17 +539,17 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 72,
+      "steps": 73,
       "error": ""
     },
     {
       "problem_id": "p00717",
       "submission_id": "s294556295",
-      "status": "timeout",
+      "status": "traced_ok",
       "backend": "gdb",
-      "exit_code": null,
-      "steps": 479,
-      "error": "wall clock"
+      "exit_code": 0,
+      "steps": 840,
+      "error": ""
     },
     {
       "problem_id": "p03321",
@@ -593,7 +593,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 225,
+      "steps": 249,
       "error": ""
     },
     {
@@ -620,7 +620,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 769,
+      "steps": 775,
       "error": ""
     },
     {
@@ -629,7 +629,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 63,
+      "steps": 67,
       "error": ""
     },
     {
@@ -674,8 +674,8 @@
       "status": "timeout",
       "backend": "gdb",
       "exit_code": null,
-      "steps": 7144,
-      "error": "wall clock"
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p04049",
@@ -710,7 +710,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 296,
+      "steps": 304,
       "error": ""
     },
     {
@@ -773,7 +773,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 49,
+      "steps": 55,
       "error": ""
     },
     {
@@ -782,7 +782,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 26,
+      "steps": 28,
       "error": ""
     },
     {
@@ -800,7 +800,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 113,
+      "steps": 135,
       "error": ""
     },
     {
@@ -827,8 +827,8 @@
       "status": "timeout",
       "backend": "gdb",
       "exit_code": null,
-      "steps": 9439,
-      "error": "wall clock"
+      "steps": 10000,
+      "error": "step limit"
     },
     {
       "problem_id": "p03960",
@@ -836,7 +836,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 81,
+      "steps": 105,
       "error": ""
     },
     {
@@ -863,7 +863,7 @@
       "status": "traced_ok",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 3415,
+      "steps": 4317,
       "error": ""
     },
     {
@@ -899,7 +899,7 @@
       "status": "output_mismatch",
       "backend": "gdb",
       "exit_code": 0,
-      "steps": 7058,
+      "steps": 7538,
       "error": ""
     },
     {

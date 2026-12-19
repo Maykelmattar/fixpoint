@@ -1,9 +1,9 @@
 ---
 id: k2-validation
 title: "K2: validate the gdb tracer on 100 CodeNet programs"
-milestone: M1
+milestone: M0
 plan_sections: ["Before kickoff: K2"]
-experiments: [E9, E14]
+experiments: [E1, E3, E9, E14]
 agent: claude
 risk: low
 status: in_review
