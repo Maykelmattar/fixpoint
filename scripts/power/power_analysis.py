@@ -24,7 +24,7 @@ def mde(seed_std: float, seeds_per_arm: int) -> float:
     return delta * seed_std * sqrt(2 / seeds_per_arm)
 
 
-def sampling_floor(n_test: int, p: float, metric: str) -> float:
+def sampling_floor(n_test: int, p: float, metric: str) -> float | None:
     """Approximate one-score SE in fractions, evaluated at the mean score p.
 
     Accuracy uses a binomial model. For F1, the multinomial delta method on

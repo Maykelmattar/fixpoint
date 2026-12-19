@@ -61,9 +61,8 @@ def main() -> None:
     else:
         command = ["bash", "code-bench/benchmarks/traced/run.sh", run_task, model, str(out)]
     subprocess.run(command, cwd=ROOT, env=env, check=True)
-    if not all(path.is_file() for path in expected):
-        subprocess.run(["uv", "run", "python", "scripts/power/collect.py", "--record", str(out), model, str(seed)],
-                       cwd=ROOT, check=True)
+    subprocess.run(["uv", "run", "python", "scripts/power/collect.py", "--record", str(out), model, str(seed)],
+                   cwd=ROOT, check=True)  # always after a fresh run, so no stale result survives
 
 
 if __name__ == "__main__":
