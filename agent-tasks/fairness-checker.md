@@ -6,10 +6,10 @@ plan_sections: ["Fairness rules for every decision 1, 5, 8", "Evaluation rules 3
 experiments: []
 agent: codex
 risk: high
-status: in_review
+status: done
 blocked_reason: ""
 created: 2026-12-18
-done: null
+done: 2026-12-19
 ---
 
 # Goal

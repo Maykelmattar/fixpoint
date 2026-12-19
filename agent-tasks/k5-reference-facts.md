@@ -6,10 +6,10 @@ plan_sections: ["Before kickoff: K5", "Fairness rules for every decision"]
 experiments: [E2]
 agent: gemini
 risk: high
-status: todo
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 Exception to the role split, by the kickoff plan: Gemini drafts this decision entry; it is reviewed as high risk (Codex, then Claude).

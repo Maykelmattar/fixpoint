@@ -52,23 +52,23 @@ checks:
 - id: K2
   title: C execution tracer
   output: A working tracer (instrumentation or debugger based) validated on 100 programs, or a documented fallback
-  status: todo
-  note: Approach chosen (gdb on gcc -O0 -g builds, as TRACED); no tracer exists yet. See docs/decisions/2026-12-18-plan-index.md.
+  status: partial
+  note: gdb tracer on gcc -O0 -g builds merged (src/fixpoint/tracer.py, docs/decisions/2026-12-19-k2-tracer.md). Validation on 100 CodeNet programs waits on the dataset download.
 - id: K3
   title: Power analysis
   output: docs/power.md with a seeds-per-benchmark table
-  status: todo
-  note: No result reported.
+  status: partial
+  note: Script and seed-42 planning inputs merged (docs/decisions/2026-12-19-k3-power.md). Test-set SE alone is about 2 points on D2A and ReVeal. docs/power.md waits on the human's 3-seed runs.
 - id: K4
   title: Pilot
   output: 'Pilot report on signal and pipeline performance at scale'
-  status: todo
-  note: No result reported.
+  status: partial
+  note: Both pilots and their pre-registrations are prepared in PR 13, which waits on the human's approval. No pilot has run, and PrimeVul has no runner yet.
 - id: K5
   title: Confirm reference facts
   output: Values recorded in the decision log
-  status: partial
-  note: TRACED effective batch and steps and CodeI/O stage-2 steps still need checking.
+  status: done
+  note: Matched encoder budget fixed at effective batch 1,024 and 1,190 steps, assuming DeepSpeed accumulation 64 and the default per-device batch 8 (upper bound before sequence packing). CodeI/O stage-2 steps are unresolved because the paper is inconsistent. See docs/decisions/2026-12-19-k5-reference-facts.md.
 
 research_questions:
 - id: RQ1

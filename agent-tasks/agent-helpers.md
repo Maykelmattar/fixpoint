@@ -6,10 +6,10 @@ plan_sections: ["Fairness rules for every decision 7"]
 experiments: []
 agent: gemini
 risk: low
-status: todo
+status: done
 blocked_reason: ""
 created: 2026-12-18
-done: null
+done: 2026-12-19
 ---
 
 # 1. `scripts/agents/task_status.py`

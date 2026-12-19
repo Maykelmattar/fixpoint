@@ -1,7 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "read_file",
+      "read_file(*)",
       "command(git)",
       "command(uv)",
       "command(ls)",
@@ -31,7 +31,27 @@
       "command(test)",
       "command(realpath)",
       "command(dirname)",
-      "command(basename)"
+      "command(basename)",
+      "command(cd)",
+      "command(pytest)",
+      "command(ruff)",
+      "command(printf)",
+      "command(env)",
+      "command(which)",
+      "command(true)",
+      "command(jq)",
+      "command(less)",
+      "command(column)",
+      "command(comm)",
+      "command(join)",
+      "command(paste)",
+      "command(rev)",
+      "command(seq)",
+      "command(date)",
+      "command(id)",
+      "command(whoami)",
+      "command(uname)",
+      "command(nproc)"
     ]
   }
 }
