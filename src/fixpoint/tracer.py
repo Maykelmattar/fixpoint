@@ -58,7 +58,10 @@ def _run(
         try:
             output, err = proc.communicate(timeout=deadline - time.monotonic())
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # exited just as the deadline passed
             raise
         if check and proc.returncode:
             raise subprocess.CalledProcessError(proc.returncode, args, output, err)
@@ -97,9 +100,11 @@ def _collect(work: Path, result: Trace, expected: str | None) -> None:
         result.error = f"exit code {result.exit_code}" if result.exit_code else "no source lines recorded"
         return
     if expected is not None:
-        result.matched = result.stdout.removesuffix("\n").removesuffix("\r") == expected.removesuffix(
-            "\n"
-        ).removesuffix("\r")
+
+        def normal(text: str) -> str:
+            return text.replace("\r\n", "\n").removesuffix("\n")
+
+        result.matched = normal(result.stdout) == normal(expected)
     result.status = "output_mismatch" if result.matched is False else "traced_ok"
 
 

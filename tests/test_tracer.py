@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -55,6 +56,35 @@ def test_array() -> None:
     assert result.categories[2] == {"a": "KNOWN"}
 
 
+def test_array_limits_and_unknown_elements(tmp_path: Path) -> None:
+    source = tmp_path / "arrays.c"
+    source.write_text("""int main(void) {
+    int exact[2][32] = {{1}, {2}};
+    int wide[65] = {[64] = 9999};
+    int rows[2][65] = {{0}};
+    int square[9][9] = {{0}};
+    struct item { int x; } items[1][1] = {{{3}}};
+    return 0;
+}
+""")
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    step = result.lines.index(7)
+    assert result.categories[step] == {
+        "exact": "KNOWN",
+        "wide": "UNKNOWN",
+        "rows": "UNKNOWN",
+        "square": "UNKNOWN",
+        "items": "UNKNOWN",
+    }
+    assert result.values[step]["exact"] == [[1] + [0] * 31, [2] + [0] * 31]
+    for name in ("wide", "rows", "square"):
+        preview = result.values[step][name]
+        assert isinstance(preview, str) and "..." in preview
+        assert preview.count("0") <= 64
+    assert "9999" not in result.values[step]["wide"]
+
+
 def test_stdin_and_cli() -> None:
     result = trace(STDIN, "4", 10, expected="wrong")
     assert result.status == "output_mismatch"
@@ -103,6 +133,15 @@ def test_failures(tmp_path: Path) -> None:
     assert result.lines == [2, 3, 4]
 
 
+def test_signal_exit(tmp_path: Path) -> None:
+    source = tmp_path / "crash.c"
+    source.write_text("#include <signal.h>\nint main(void) {\n    raise(SIGSEGV);\n    return 0;\n}\n")
+    result = trace(source, "", 10)
+    assert result.status == "runtime_error"
+    assert result.exit_code == -signal.SIGSEGV
+    assert result.error == "SIGSEGV"
+
+
 def test_categories() -> None:
     result = trace(FIXTURES / "types.c", "", 10)
     assert result.status == "traced_ok"
@@ -130,10 +169,26 @@ def test_shadowed_local(tmp_path: Path) -> None:
     assert result.values[result.lines.index(7)] == {"x": 1}
 
 
+def test_outer_local_before_shadowing_declaration(tmp_path: Path) -> None:
+    source = tmp_path / "shadow.c"
+    source.write_text("""int main(void) {
+    int x = 1;
+    {
+        int y = x;
+        int x = 2;
+        return x + y - 3;
+    }
+}
+""")
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    assert result.values[result.lines.index(4)] == {"x": 1}
+    assert result.values[result.lines.index(5)] == {"x": 1, "y": 1}
+    assert result.values[result.lines.index(6)] == {"x": 2, "y": 1}
+
+
 def test_codenet_style_missing_includes_compile() -> None:
     """CodeNet C submissions often omit #include; TRACED's older GCC accepted them."""
-    if shutil.which("gdb") is None:
-        pytest.skip("gdb is not installed")
     result = trace(FIXTURES / "no_includes.c", "5\n", 10.0, expected="pos\n")
     assert result.status == "traced_ok", result.error
     assert result.lines == [3, 4, 5, 8, 9]  # "int x;" has no code

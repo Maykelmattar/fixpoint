@@ -13,10 +13,18 @@ def encode(value: gdb.Value) -> tuple[object, str]:
     """TRACED Table 1, using the release's QUANTIZED_VALUE names."""
     typ = value.type.strip_typedefs().unqualified()
     if typ.code == gdb.TYPE_CODE_ARRAY:
-        lo, hi = typ.range()
-        if hi - lo >= 64:
-            return str(value), "UNKNOWN"
-        return [encode(value[i])[0] for i in range(lo, hi + 1)], "KNOWN"
+        # KNOWN only for at most 64 elements in total, all of them KNOWN.
+        total, inner = 1, typ
+        while inner.code == gdb.TYPE_CODE_ARRAY:
+            lo, hi = inner.range()
+            total *= hi - lo + 1
+            inner = inner.target().strip_typedefs().unqualified()
+        if total <= 64:
+            lo, hi = typ.range()
+            items = [encode(value[i]) for i in range(lo, hi + 1)]
+            if all(category != "UNKNOWN" for _, category in items):
+                return [item for item, _ in items], "KNOWN"
+        return preview(value, total), "UNKNOWN"
     if typ.code == gdb.TYPE_CODE_PTR:
         return hex(int(value)), "NOT_NULL" if int(value) else "NULL"
     if typ.code == gdb.TYPE_CODE_BOOL:
@@ -41,6 +49,25 @@ def encode(value: gdb.Value) -> tuple[object, str]:
     return number if math.isfinite(number) else str(number), f"{sign}-{size}"
 
 
+def preview(value: gdb.Value, total: int) -> str:
+    """The first 64 elements in row-major order, so large arrays stay cheap at every step."""
+    items: list[str] = []
+
+    def walk(v: gdb.Value) -> None:
+        typ = v.type.strip_typedefs().unqualified()
+        if typ.code != gdb.TYPE_CODE_ARRAY:
+            items.append(str(v))
+            return
+        lo, hi = typ.range()
+        for i in range(lo, hi + 1):
+            if len(items) == 64:
+                return
+            walk(v[i])
+
+    walk(value)
+    return "{" + ", ".join(items) + (", ...}" if total > 64 else "}")
+
+
 def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value]) -> None:
     line = gdb.find_pc_line(pc).line
     block = gdb.block_for_pc(pc)
@@ -51,9 +78,9 @@ def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value]) -> None:
             name = symbol.name
             if name in seen or not (symbol.is_argument or symbol.is_variable):
                 continue
-            seen.add(name)
             if not symbol.is_argument and symbol.line >= line:
-                continue
+                continue  # not declared yet: an outer variable of this name is still live
+            seen.add(name)
             try:
                 values[name], categories[name] = encode(read(symbol))
             except (gdb.error, ValueError, TypeError, OverflowError):
@@ -85,6 +112,7 @@ def live(limit: int) -> None:
         if isinstance(event, gdb.SignalEvent):
             Path("signal").write_text(event.stop_signal)
 
+    gdb.execute("set print elements 64")
     set_breakpoints()
     gdb.events.stop.connect(stop)
     gdb.execute("run < stdin > stdout 2> stderr")
@@ -97,8 +125,12 @@ def live(limit: int) -> None:
         frame = gdb.newest_frame()
         location = frame.find_sal()
         # GCC may map several increasing PCs to one source line. A backward
-        # edge to the same line starts another loop iteration.
-        key = (frame.name(), location.line)
+        # edge to the same line starts another loop iteration. The stack depth
+        # separates a recursive callee from its caller on the same line.
+        depth, older = 0, frame
+        while older:
+            depth, older = depth + 1, older.older()
+        key = (frame.name(), location.line, depth)
         if previous != key or frame.pc() <= last_pc:
             if count == limit:
                 Path("limit").touch()
