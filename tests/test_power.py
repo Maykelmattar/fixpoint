@@ -30,11 +30,18 @@ def test_sampling_floor() -> None:
     assert floor(4535, 0.451, "F1") == pytest.approx(0.02156715458)
 
 
-def test_seed_42_inputs() -> None:
-    inputs = yaml.safe_load((ROOT / "configs/power_inputs.yaml").read_text())
+def test_seed_42_inputs(tmp_path) -> None:
+    # A copy of the seed-42 planning inputs: collect.py overwrites configs/power_inputs.yaml after the 3-seed sweep.
     records = yaml.safe_load((ROOT / "docs/reproductions.yaml").read_text())
-    assert {row["target"]: row["seeds"] for row in inputs} == {r["target"]: {42: r["seeds"][42]} for r in records}
-    table = subprocess.check_output([sys.executable, ANALYSIS], text=True)
+    sizes = {"d2a": (618, "Acc"), "devign": (2732, "Acc"), "reveal": (4535, "F1")}
+    rows = [
+        {"target": r["target"], "n_test": sizes[r["target"].split("-")[1]][0],
+         "metric": sizes[r["target"].split("-")[1]][1], "seeds": {42: r["seeds"][42]}}
+        for r in records
+    ]
+    inputs = tmp_path / "power_inputs.yaml"
+    inputs.write_text(yaml.safe_dump(rows))
+    table = subprocess.check_output([sys.executable, ANALYSIS, str(inputs)], text=True)
     assert table.count("1 seed") == 6
     assert "| traced-devign | 2732 | Acc | 1 seed | — | — | 0.91 |" in table
     assert "| traced-reveal | 4535 | F1 | 1 seed | — | — | 2.16 |" in table
