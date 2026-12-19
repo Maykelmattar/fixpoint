@@ -1,0 +1,4 @@
+Reviewed: 2ad16379bbc36f1123f689523bbe23223e30b510
+VERDICT: REQUEST_CHANGES
+
+- **major — [docs/decisions/2026-12-19-m1-semcoder-budget.md:126](</tmp/tmp.4EzRIZb7s9/docs/decisions/2026-12-19-m1-semcoder-budget.md:126>):** The chosen budget matches SemCoder’s 346 trainer steps but not its 332 non-skipped parameter updates or learning-rate schedule. The decision says Fixpoint will use BF16, so all 346 steps can update weights; SemCoder’s 14 FP16 overflow skips also delayed its scheduler, leaving its final logged learning rate above the stated minimum. Thus the same-base comparison can give Fixpoint more effective updates and a different learning-rate trajectory. **Suggested fix:** align precision and overflow behavior with the reference, or pre-register and report a matched-update comparison with a schedule that accounts for the skipped steps.
