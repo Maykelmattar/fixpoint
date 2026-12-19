@@ -241,3 +241,18 @@ def test_for_header_counter_is_shown_once_initialized(tmp_path: Path) -> None:
     assert result.lines == [2, 3, 4, 3, 4, 3, 5, 6]
     assert result.values[1] == {"n": 0}  # first run of the header: i not initialized yet
     assert result.values[3] == {"i": 0, "n": 0}  # later runs show the counter before i++
+
+
+def test_second_call_hides_declarations_until_they_run(tmp_path: Path) -> None:
+    source = tmp_path / "twice.c"
+    source.write_text(
+        "int sum(int n) {\n    int s = 0;\n    for (int i = 0; i < n; i++) s += i;\n    return s;\n}\n"
+        "int main(void) {\n    return sum(2) + sum(2) - 2;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    calls = [i for i, line in enumerate(result.lines) if line == 2]
+    assert len(calls) == 2
+    for start in calls:  # both calls: s and i are hidden until their lines have run in this call
+        assert result.values[start] == {"n": 2}
+        assert result.values[start + 1] == {"n": 2, "s": 0}
