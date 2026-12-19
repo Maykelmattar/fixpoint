@@ -546,3 +546,128 @@ def test_plan_index() -> None:
         "traced-reveal": (50.4, 45.1),
         "unixcoder-reveal": (47.4, 44.1),
     }
+
+
+def test_tracked_2048_tasks_are_protected(repo: Path) -> None:
+    path = "tasks/tasks.jsonl"
+    git(ROOT, "ls-files", "--error-unmatch", path)
+    policy = yaml.safe_load((repo / "configs/protected_data.yaml").read_text())
+    assert "**/tasks/tasks.jsonl" in policy["evaluation_projects"]
+    group(repo)
+    write(repo, "experiments/E2/configs/control.yaml", "data: {manifest: paths.txt, decontamination_log: log.txt}")
+    write(repo, "log.txt", "clean")
+    write(repo, "paths.txt", path)
+    assert fires(build(repo), "data")["reason"] == f"{path} matches **/tasks/tasks.jsonl"
+
+
+def test_training_budget_policy(repo: Path) -> None:
+    policy = "configs/fairness_policy.yaml"
+    write(repo, policy, (ROOT / policy).read_text())
+    segments = yaml.safe_load((repo / policy).read_text())["budget_segments"]
+    # Exercise the dashboard's policy handoff before the standalone checker lands on this branch.
+    write(
+        repo,
+        "scripts/fairness/check_group.py",
+        """import tomllib, yaml
+
+def budget_values(value, segments, path=()):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from budget_values(child, segments, (*path, key))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from budget_values(child, segments, (*path, str(index)))
+    elif segments.intersection(path):
+        yield '.'.join(path), value
+
+def check_group(path):
+    policy = path.parents[2] / 'configs/fairness_policy.yaml'
+    segments = set(yaml.safe_load(policy.read_text())['budget_segments'])
+    arms = yaml.safe_load(path.read_text())['arms']
+    configs = [tomllib.loads((path.parent / arm['config']).read_text()) for arm in arms]
+    left, right = [dict(budget_values(config, segments)) for config in configs]
+    return [key for key in left.keys() | right.keys() if left.get(key) != right.get(key)]
+""",
+    )
+    arms = [{"name": name, "config": f"{name}.toml"} for name in ("fixpoint", "control")]
+    config = dict(id="E2", arms=arms, seeds=[42], allowed_differences=["model", "orchestrator"])
+    write(repo, "experiments/E2/group.yaml", yaml.safe_dump(config))
+    rl = (ROOT / "training/rl.toml").read_text()
+    write(repo, "experiments/E2/fixpoint.toml", rl)
+    changed = rl.replace("Qwen3-4B", "Qwen3-0.6B").replace("group_size = 8", "group_size = 4")
+    changed = changed.replace("4096", "1024").replace("interval = 25", "interval = 2")
+    # local.toml also caps the evaluation sample inside an array of tables.
+    changed = changed.replace("[[orchestrator.eval.source]]", "[[orchestrator.eval.source]]\nselect.limit = 32")
+    write(repo, "experiments/E2/control.toml", changed)
+    problems = items(build(repo), "fairness")
+    assert all(item["severity"] == "red" for item in problems)
+    assert {item["reason"] for item in problems} == {
+        "model.name",
+        "orchestrator.train.group_size",
+        "orchestrator.train.sampling.max_completion_tokens",
+        "orchestrator.eval.sampling.max_completion_tokens",
+        "orchestrator.eval.interval",
+        "orchestrator.eval.source.0.select.limit",
+    }
+    assert {
+        "model",
+        "max_steps",
+        "seq_len",
+        "batch_size",
+        "lr",
+        "sampling",
+        "group_size",
+        "max_completion_tokens",
+        "max_tokens",
+        "max_samples",
+        "rollouts",
+        "rollouts_per_example",
+        "rollouts_per_prompt",
+        "rollouts_per_sample",
+        "rollouts_per_step",
+        "num_rollouts",
+        "num_generations",
+    } <= set(segments)
+
+
+def test_pr_deleting_only_decontamination_log(repo: Path) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    group(repo)
+    data = {"manifest": "paths.txt", "decontamination_log": r".\logs\E2.txt"}
+    write(repo, "experiments/E2/configs/control.yaml", yaml.safe_dump({"data": data}))
+    write(repo, "paths.txt", TRAIN_PATH)
+    write(repo, "logs/E2.txt", "clean")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Clean base")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    (repo / "logs/E2.txt").unlink()
+    dashboard = build(repo, finish_pr(repo, "logs/E2.txt"))
+    assert not items(dashboard, "availability")
+    item = fires(dashboard, "data")
+    assert item["link"] == PR["url"] and item["reason"] == "Missing decontamination log"
+
+
+@pytest.mark.parametrize("malformed", ["arms: null", "arms: [null]", "arms: {}", "seeds: null"])
+def test_malformed_pr_does_not_hide_next_pr(repo: Path, malformed: str) -> None:
+    git(repo, "remote", "add", "origin", ".")
+    git(repo, "switch", "-qc", "codex/bad")
+    path = "experiments/E2/group.yaml"
+    write(repo, path, malformed)
+    bad = finish_pr(repo, path, head="codex/bad")
+    git(repo, "update-ref", "refs/pull/2/head", bad["headRefOid"])
+    bad.update(number=2, url="https://example.org/pr/2")
+    git(repo, "switch", "-qc", PR["headRefName"])
+    group(repo)
+    write(repo, "experiments/E2/configs/control.yaml", "selection: {split: test}")
+    dashboard = build(repo, bad, finish_pr(repo, path))
+    assert len(items(dashboard, "availability")) == 1
+    warning = fires(dashboard, "availability", "amber")
+    assert warning["link"] == bad["url"] and warning["subject"] == bad["headRefName"]
+    assert fires(dashboard, "fairness")["link"] == PR["url"]
+
+
+def test_archived_review_is_not_a_reviewer(repo: Path) -> None:
+    write(repo, "reviews/codex__foo/claude.prev.md", "VERDICT: APPROVE\n")
+    data = build(repo)
+    assert "claude.prev" not in data["agents"]
+    assert not any(event["type"] == "review" for event in data["activity"])

@@ -34,6 +34,7 @@ benchmark_test:
 
 evaluation_projects:
   # Static-facts projects held out by scripts/make_tasks.sh (EVAL_PROJECTS default): sources, facts, tasks, targets.
+  - "**/tasks/tasks.jsonl"           # All 250 tracked tasks come from 2048.
   - "**/2048/**"
   - "**/2048.*"
   - "**/semver/**"

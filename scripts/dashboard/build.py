@@ -179,7 +179,24 @@ def checked_path(root: Path, path: Path) -> Path:
 
 
 def normalized_name(name: str) -> str:
+    if not isinstance(name, str):
+        raise ValueError("Expected a path string")
     return posixpath.normpath(name.replace("\\", "/"))
+
+
+def group_config(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    config = yaml.safe_load(path.read_text())
+    if not isinstance(config, dict):
+        raise ValueError(f"{path.parent.name}/group.yaml must be a mapping")
+    for key in ("arms", "seeds"):
+        if not isinstance(config.get(key, []), list):
+            raise ValueError(f"{path.parent.name}/group.yaml expects a list for {key}")
+    for arm in config.get("arms", []):
+        if not isinstance(arm, dict) or not isinstance(arm.get("name"), str):
+            raise ValueError(f"{path.parent.name}/group.yaml expects named arms")
+    return config
 
 
 def arm_config(root: Path, directory: Path, arm: dict) -> dict | None:
@@ -190,10 +207,14 @@ def arm_config(root: Path, directory: Path, arm: dict) -> dict | None:
         return None
     if LOAD_CONFIG is not None:
         try:
-            return LOAD_CONFIG(config)[0]  # includes resolved, as check_group.py sees the config
+            settings = LOAD_CONFIG(config)[0]  # includes resolved, as check_group.py sees the config
         except Exception:  # noqa: BLE001 - an unresolvable include is reported as a missing config
             return None
-    return tomllib.loads(config.read_text()) if config.suffix == ".toml" else read_yaml(config, {})
+    else:
+        settings = tomllib.loads(config.read_text()) if config.suffix == ".toml" else read_yaml(config, {})
+    if not isinstance(settings, dict) or any(not isinstance(settings.get(k, {}), dict) for k in ("data", "selection")):
+        raise ValueError(f"Expected mappings for {arm['config']} and its data and selection sections")
+    return settings
 
 
 def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -> dict:
@@ -217,6 +238,7 @@ def arm_state(root: Path, settings: dict, arm: dict, seeds: list, files: dict) -
         "manifest": manifest,
         "missing": bool(manifest_path and not manifest_path.is_file()),
         "entries": entries,
+        "decontamination_log": log,
         "logged": bool(log and checked_path(root, root / normalized_name(log)).is_file()),
         "metrics": dict(metrics),
         "complete": all(str(seed) in files for seed in seeds),
@@ -229,7 +251,7 @@ def collect_groups(root: Path, repo: Path, checker: Callable | None, ref: str = 
     for directory, date, violation in check_experiments(root / "experiments", repo, ref):
         path = directory / "group.yaml"
         errors = [violation] if violation else []
-        config = read_yaml(path, {})
+        config = group_config(path)
         files = defaultdict(dict)
         splits = set()
         for file in sorted((directory / "results").glob("*.json")):
@@ -304,7 +326,7 @@ def snapshot(repo: Path, ref: str, dest: Path) -> None:
         if path.endswith((".yaml", ".yml", ".toml", ".json", ".md")):
             copy(path)
     for group in dest.glob("experiments/*/group.yaml"):
-        for arm in read_yaml(group, {}).get("arms", []):
+        for arm in group_config(group).get("arms", []):
             config = arm_config(dest, group.parent, arm) or {}
             for key in ("manifest", "decontamination_log"):
                 name = config.get("data", {}).get(key)
@@ -316,11 +338,11 @@ def snapshot(repo: Path, ref: str, dest: Path) -> None:
 
 
 def pr_checks(
-    repo: Path, pr: dict, checker: Callable | None, fixture: bool, manifests: set[str]
+    repo: Path, pr: dict, checker: Callable | None, fixture: bool, data_paths: set[str]
 ) -> list[drift.DriftItem]:
     head = pr["headRefName"]
     if pr["state"] != "OPEN" or not any(
-        p.startswith(("experiments/", "configs/", "training/", "docs/preregistration/")) or p in manifests
+        p.startswith(("experiments/", "configs/", "training/", "docs/preregistration/")) or p in data_paths
         for p in pr["paths"]
     ):
         return []
@@ -408,7 +430,7 @@ def people_and_events(repo: Path, tasks: list, prs: list) -> tuple[dict, list]:
                 }
             )
     for path in repo.glob("reviews/*/*.md"):
-        if path.name.endswith(".prompt.md"):
+        if path.name.endswith((".prompt.md", ".prev.md")):
             continue
         branch = path.parent.name.replace("__", "/")
         author = branch.partition("/")[0]
@@ -473,11 +495,15 @@ def collect(repo: Path, args: argparse.Namespace) -> dict:
     }
     rules = [drift.results, drift.fairness, drift.data, drift.protocol, drift.reproduction, drift.scope, drift.schedule]
     items = [item for rule in rules for item in rule(state)]
-    manifests = {
-        normalized_name(arm["manifest"]) for group in state["groups"] for arm in group["arms"] if arm["manifest"]
+    data_paths = {
+        normalized_name(arm[key])
+        for group in state["groups"]
+        for arm in group["arms"]
+        for key in ("manifest", "decontamination_log")
+        if arm[key]
     }
     for pr in prs:
-        items.extend(pr_checks(repo, pr, checker, fixture, manifests))
+        items.extend(pr_checks(repo, pr, checker, fixture, data_paths))
     items.sort(key=lambda i: ["red", "amber", "info"].index(i.severity))
     agents, events = people_and_events(repo, work, prs)
     milestone = next((m for m in plan.get("milestones", []) if m["id"] == plan["current_milestone"]), {})

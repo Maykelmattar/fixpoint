@@ -14,19 +14,20 @@ root="$(git rev-parse --show-toplevel)"
 source "$root/configs/agents.env"
 slug="${branch#*/}"
 git -C "$root" fetch origin "${BASE#origin/}" "$branch" --quiet
+reviewed="$(git -C "$root" rev-parse --verify "origin/${branch}^{commit}")"
 # risk: from the spec's front matter only. Low only if the branch's spec says exactly "low", the base's spec (if
 # any) agrees, and no changed path is high risk (docs/plan_index.yaml). Anything else, unknown included, is high.
 spec_risk() {
   git -C "$root" show "$1:agent-tasks/${slug}.md" 2>/dev/null \
     | awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } /^risk:/ { print $2; exit }' || true
 }
-branch_risk="$(spec_risk "origin/${branch}")"
+branch_risk="$(spec_risk "$reviewed")"
 base_risk="$(spec_risk "$BASE")"
 risk=high
 if [ "$branch_risk" = low ] && { [ -z "$base_risk" ] || [ "$base_risk" = low ]; }; then risk=low; fi
 if [ "$risk" = low ]; then
   # Fail closed: renames list both sides, and any checker error counts as high risk.
-  if ! escalate="$(git -C "$root" diff --name-status --no-renames "${BASE}...origin/${branch}" | cut -f2- \
+  if ! escalate="$(git -C "$root" diff --name-status --no-renames "${BASE}...${reviewed}" | cut -f2- \
     | (cd "$root" && uv run --no-sync python scripts/agents/high_risk_paths.py))"; then
     echo "Risk check failed; treating as high risk." >&2
     risk=high
@@ -48,30 +49,38 @@ out="$root/reviews/${branch//\//__}"
 mkdir -p "$out"
 excludes=(':(exclude)uv.lock' ':(exclude)reviews/')
 for p in ${REVIEW_EXCLUDE:-}; do excludes+=(":(exclude)$p"); done
-git -C "$root" diff "${BASE}...origin/${branch}" -- . "${excludes[@]}" > "$out/diff.patch"
+git -C "$root" diff "${BASE}...${reviewed}" -- . "${excludes[@]}" > "$out/diff.patch"
 size=$(wc -c < "$out/diff.patch")
 if [ "$size" -gt 200000 ]; then echo "Diff is ${size} bytes; split the task." >&2; exit 1; fi
 # The full prompt goes to a file: a single command-line argument is capped at 128 KB on Linux.
 { cat "$root/.github/REVIEW_PROMPT.md"; printf '\n<diff>\n'; cat "$out/diff.patch"; printf '</diff>\n'; } > "$out/review.prompt.md"
 prompt="Read the file $out/review.prompt.md: it holds your review instructions and the diff under review. Follow those instructions exactly; your answer is the review in the output format given there. The current directory is a checkout of the reviewed branch, for context only."
 tmp="$(mktemp -d)"
-git -C "$root" worktree add --detach "$tmp" "origin/${branch}" >/dev/null
-trap 'git -C "$root" worktree remove --force "$tmp" 2>/dev/null || true' EXIT
+body="$(mktemp)"
+trap 'rm -f -- "$body"; git -C "$root" worktree remove --force "$tmp" 2>/dev/null || true' EXIT
+git -C "$root" worktree add --detach "$tmp" "$reviewed" >/dev/null
 for r in "${reviewers[@]}"; do
+  case "$r" in
+    claude|codex|gemini) ;;
+    *) echo "unknown reviewer $r" >&2; continue ;;
+  esac
+  if [ -f "$out/$r.md" ]; then mv -- "$out/$r.md" "$out/$r.prev.md"; fi
+  : > "$body"
   echo "Reviewing with $r ..." >&2
   case "$r" in
     claude)
       if [ -n "${CLAUDECODE:-}" ]; then
-        echo "Claude review pending: the orchestrator session reads $out/review.prompt.md and writes $out/claude.md" >&2
-      else
-        (cd "$tmp" && claude -p "$prompt" --add-dir "$out" --allowedTools "Read,Grep,Glob") > "$out/claude.md"
-      fi ;;
+        echo "Claude review pending: read $out/review.prompt.md and start $out/claude.md with 'Reviewed: $reviewed'" >&2
+        continue
+      fi
+      (cd "$tmp" && claude -p "$prompt" --add-dir "$out" --allowedTools "Read,Grep,Glob") > "$body" ;;
     codex)  (cd "$tmp" && codex exec -m "$CODEX_MODEL" -c model_reasoning_effort="$CODEX_EFFORT" --sandbox read-only \
-              --ephemeral -o "$out/codex.md" "$prompt" < /dev/null) > "$out/codex.log" 2>&1 ;;
-    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json" < /dev/null) > "$out/gemini.md" 2> "$out/gemini.log" ;;
-    *) echo "unknown reviewer $r" >&2; continue ;;
+              --ephemeral -o "$body" "$prompt" < /dev/null) > "$out/codex.log" 2>&1 ;;
+    gemini) (cd "$tmp" && "$GEMINI_BIN" -p "$prompt" --model "$GEMINI_MODEL" --mode plan --add-dir "$out" --settings "$root/configs/agy-settings.json" < /dev/null) > "$body" 2> "$out/gemini.log" ;;
   esac
-  if [ "$r" != claude ] && [ ! -s "$out/$r.md" ]; then
+  if [ -s "$body" ]; then
+    { printf 'Reviewed: %s\n' "$reviewed"; cat "$body"; } > "$out/$r.md"
+  else
     echo "WARNING: $r produced an empty review (see $out/$r.log); re-run: scripts/agents/review.sh $branch $r" >&2
   fi
   if [ -n "$(git -C "$tmp" status --porcelain)" ]; then
@@ -80,4 +89,9 @@ for r in "${reviewers[@]}"; do
   fi
 done
 
-for f in "$out"/{gemini,codex,claude}.md; do [ -f "$f" ] && grep -H -m1 -E "VERDICT" "$f"; done || true
+echo "Reviewed: $reviewed"
+for f in "$out"/{gemini,codex,claude}.md; do
+  if [ -f "$f" ] && [ "$(head -n1 "$f")" = "Reviewed: $reviewed" ]; then
+    grep -H -m1 "VERDICT" "$f" || true
+  fi
+done
