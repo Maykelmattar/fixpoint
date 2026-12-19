@@ -53,7 +53,7 @@ checks:
   title: C execution tracer
   output: A working tracer (instrumentation or debugger based) validated on 100 programs, or a documented fallback
   status: partial
-  note: gdb tracer on gcc -O0 -g builds merged (src/fixpoint/tracer.py, docs/decisions/2026-12-19-k2-tracer.md). Validation on 100 CodeNet programs waits on the dataset download.
+  note: 'gdb tracer validated on 100 CodeNet programs (docs/status/k2-validation.md). 89 complete traces with stdout and exit status matching native runs; 0 under-recorded loop lines against gcov; the other 10 runs exceed the 10,000-step cap and 1 crashes natively. Open, for the human: whether to keep step-capped traces truncated (99 of 100).'
 - id: K3
   title: Power analysis
   output: docs/power.md with a seeds-per-benchmark table

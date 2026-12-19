@@ -218,3 +218,41 @@ def test_recursion_on_one_line_keeps_each_frame(tmp_path: Path) -> None:
     assert result.status == "traced_ok", result.error
     assert result.lines == [6, 2, 3, 2, 3, 2, 4, 4, 4, 7]
     assert [step.get("n") for step in result.values[6:9]] == [1, 2, 3]
+
+
+def test_loop_on_one_line_records_each_iteration(tmp_path: Path) -> None:
+    source = tmp_path / "oneline.c"
+    source.write_text(
+        "int main(void) {\n    int n = 0;\n    for (int i = 0; i < 3; i++) n += i;\n    return n - 3;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    assert result.lines == [2, 3, 3, 3, 3, 4, 5]  # entry, then one step per iteration
+    assert result.values[1:5] == [{"n": 0}, {"i": 0, "n": 0}, {"i": 1, "n": 0}, {"i": 2, "n": 1}]
+
+
+def test_for_header_counter_is_shown_once_initialized(tmp_path: Path) -> None:
+    source = tmp_path / "header.c"
+    source.write_text(
+        "int main(void) {\n    int n = 0;\n    for (int i = 0; i < 2; i++)\n        n += i;\n    return n - 1;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    assert result.lines == [2, 3, 4, 3, 4, 3, 5, 6]
+    assert result.values[1] == {"n": 0}  # first run of the header: i not initialized yet
+    assert result.values[3] == {"i": 0, "n": 0}  # later runs show the counter before i++
+
+
+def test_second_call_hides_declarations_until_they_run(tmp_path: Path) -> None:
+    source = tmp_path / "twice.c"
+    source.write_text(
+        "int sum(int n) {\n    int s = 0;\n    for (int i = 0; i < n; i++) s += i;\n    return s;\n}\n"
+        "int main(void) {\n    return sum(2) + sum(2) - 2;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    calls = [i for i, line in enumerate(result.lines) if line == 2]
+    assert len(calls) == 2
+    for start in calls:  # both calls: s and i are hidden until their lines have run in this call
+        assert result.values[start] == {"n": 2}
+        assert result.values[start + 1] == {"n": 2, "s": 0}
