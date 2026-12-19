@@ -46,7 +46,8 @@ has visits to that line.
 - Before PR 20, 30 of 89 completed traces under-recorded at least one line. GDB's line table keeps only the first
   address of consecutive rows for one line, which drops the back-edges of loops written on one line. Four programs
   written on a single line traced as one step.
-- After PR 20 (every DWARF row is a breakpoint), 0 of 86 completed traces under-record a line (10 s run).
+- After PR 20 (every DWARF row is a breakpoint), 0 of 89 completed traces under-record a line (60 s run). The one
+  remaining 1-step trace (p03817) is a two-line program with no loop.
 
 ## Consequences for M1 and M2
 
@@ -56,3 +57,5 @@ has visits to that line.
 - **Decision for the human:** long executions (10 of 100) currently produce no trace. TRACED's maximum length of 1,024
   tokens only ever shows a prefix of a trace, so keeping step-capped traces truncated, with the truncation recorded,
   would lose nothing a model sees. This would be a small tracer change (keep the steps and mark the status).
+  Truncated traces have no gcov branch coverage (it is collected only on a normal exit), so they cannot label a line
+  as unexecuted.

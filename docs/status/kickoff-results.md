@@ -26,8 +26,8 @@ human's approval, so the proposed replacement for its "Results so far" block is 
   - GCC 14 rejects implicit declarations, which CodeNet submissions often rely on. The tracer adds `-fpermissive` to
     match the older GCC TRACED used.
   - Arrays are `KNOWN` only at 64 elements or fewer in total, all of them known; larger arrays get a 64-element preview.
-  - A loop whose condition and body share one line appears once per entry, not once per iteration. The validation
-    measures how often this happens.
+  - Loops written on one line lost their iterations in 30 of 89 traces, because GDB's line table keeps one
+    address per line. Reading every DWARF row (PR 20) brought this to 0 of 89.
 - **K3. Small test sets limit what we can detect.** One score's test-set standard error alone is about 1.96 points on
   D2A (618 items) and 2.16 F1 points on ReVeal (4,535 items, F1 on a 1:10 class ratio). Devign (2,732 items) is about
   0.91. TRACED's gains were about 1 to 3 points, so D2A and ReVeal alone cannot separate arms of that size. This matches
