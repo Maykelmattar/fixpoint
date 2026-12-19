@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Check experiment arms for unmatched settings, test-set selection and protected training data."""
+
+import argparse
+import fnmatch
+import posixpath
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+type Config = dict[str, Any]
+MISSING = object()
+INPUT_ERRORS = (OSError, ValueError, yaml.YAMLError, KeyError, TypeError)
+
+
+@dataclass
+class Report:
+    group_id: str
+    problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def error(self, message: str) -> None:
+        self.problems.append(f"{self.group_id}: {' '.join(message.splitlines())}")
+
+
+def read_config(path: Path) -> Config:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        return tomllib.loads(text)
+    if path.suffix not in {".yaml", ".yml"}:
+        raise ValueError(f"unsupported config format: {path}")
+    config = yaml.safe_load(text)
+    if not isinstance(config, dict):
+        raise ValueError(f"expected a mapping in {path}")
+    return config
+
+
+def merge(base: Config, overrides: Config) -> None:
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merge(base[key], value)
+        else:
+            base[key] = value
+
+
+def repo_root(path: Path) -> Path | None:
+    return next((p for p in path.parents if (p / "pyproject.toml").is_file()), None)
+
+
+def load_config(path: Path) -> tuple[Config, list[Path]]:
+    """Return the merged config and resolved paths in merge order, includes first."""
+    path = path.resolve()
+    return _load_config(path, repo_root(path))
+
+
+def _load_config(path: Path, root: Path | None, stack: tuple[Path, ...] = ()) -> tuple[Config, list[Path]]:
+    path = path.resolve()
+    if root and not path.is_relative_to(root):
+        raise ValueError(f"config outside repository: {path}")
+    if path in stack:
+        raise ValueError("include cycle: " + " -> ".join(p.name for p in (*stack, path)))
+    config = read_config(path)
+    toml = path.suffix == ".toml"
+    includes = config.pop("includes" if toml else "include", [])
+    if not toml and isinstance(includes, str):
+        includes = [includes]
+    if not isinstance(includes, list) or not all(isinstance(item, str) for item in includes):
+        raise ValueError(f"invalid includes in {path}")
+    merged = {}
+    files = []
+    for include in includes:
+        base, sources = _load_config(path.parent / include, root, (*stack, path))
+        merge(merged, base)
+        files.extend(sources)
+    merge(merged, config)
+    files.append(path)
+    return merged, files
+
+
+def flatten(config: Config) -> Config:
+    flat = {}
+
+    def visit(table: Config, prefix: str) -> None:
+        for key, value in table.items():
+            name = f"{prefix}{key}"
+            if isinstance(value, dict) and value:
+                visit(value, name + ".")
+            elif name in flat:
+                raise ValueError(f"ambiguous dotted key {name}")
+            else:
+                flat[name] = value
+
+    visit(config, "")
+    return flat
+
+
+def budget_segments(root: Path) -> set[str]:
+    path = root / "configs/fairness_policy.yaml"
+    segments = read_config(path).get("budget_segments")
+    if not isinstance(segments, list) or not all(isinstance(segment, str) for segment in segments):
+        raise ValueError(f"expected a list of budget_segments in {path}")
+    return {segment.lower() for segment in segments}
+
+
+def compare(arms: dict[str, Config], allowed: list[str], budget: set[str], report: Report) -> None:
+    def is_budget_key(key: str) -> bool:
+        return any(segment in budget for segment in key.lower().split("."))
+
+    if not isinstance(allowed, list) or not all(isinstance(key, str) for key in allowed):
+        raise ValueError("expected a list of allowed_differences")
+    for entry in allowed:
+        if is_budget_key(entry):
+            report.error(f"allowed_differences cannot include budget key {entry}")
+
+    for key in sorted({key for config in arms.values() for key in config}):
+        covered = any(key == prefix or key.startswith(prefix + ".") for prefix in allowed)
+        if covered and not is_budget_key(key):
+            continue
+        values = {name: config.get(key, MISSING) for name, config in arms.items()}
+        if key == "selection.split":  # An absent split is a warning only.
+            values = {name: value for name, value in values.items() if value is not MISSING}
+        first = next(iter(values.values()))
+        if any(type(value) is not type(first) or value != first for value in values.values()):
+            details = " ".join(f"{name}={'<missing>' if v is MISSING else repr(v)}" for name, v in values.items())
+            reason = "arms differ outside allowed_differences"
+            if covered:
+                reason = "allowed_differences cannot override budget key"
+            report.error(f"{reason}: {key}: {details}")
+
+
+@cache
+def patterns(glob: str) -> tuple[str, ...]:
+    """fnmatch requires a slash for **/, so also try omitting each such segment."""
+    head, marker, tail = glob.partition("**/")
+    if not marker:
+        return (glob,)
+    return tuple(head + part + rest for part in ("", marker) for rest in patterns(tail))
+
+
+def check_manifest(root: Path, name: str, protected: Config, report: Report) -> None:
+    path = (root / name).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"manifest outside repository: {name}")
+    if not path.is_file():
+        report.error(f"missing manifest {name}")
+        return
+    rules = [
+        (category, glob, patterns(glob.lower()))
+        for category in ("benchmark_test", "evaluation_projects")
+        for glob in protected[category]
+    ]
+    with path.open(encoding="utf-8") as manifest:
+        for number, line in enumerate(manifest, 1):
+            entry = line.partition("#")[0].strip()
+            if not entry:
+                continue
+            normalized = posixpath.normpath(entry.replace("\\", "/")).lower()
+            for category, glob, variants in rules:
+                if any(fnmatch.fnmatchcase(normalized, pattern) for pattern in variants):
+                    report.error(f"manifest {name} line {number} '{entry}' matches {category} '{glob}'")
+                    break
+
+
+def check_seeds(group: Config, report: Report) -> None:
+    overrides = group.get("arm_seeds", {})
+    if not isinstance(overrides, dict) or not isinstance(group["seeds"], list):
+        raise ValueError("expected seeds list and optional arm_seeds mapping")
+    seeds = {}
+    for arm in group["arms"]:
+        name = arm["name"]
+        if name in seeds:
+            raise ValueError(f"duplicate arm {name}")
+        seeds[name] = overrides.get(name, group["seeds"])
+        if not isinstance(seeds[name], list):
+            raise ValueError(f"expected seed list for {name}")
+    if overrides.keys() - seeds.keys():
+        report.error("arm_seeds contains unknown arms")
+    first = next(iter(seeds.values()))
+    if any(value != first for value in seeds.values()):
+        report.error("different arm_seeds: " + " ".join(f"{name}={value}" for name, value in seeds.items()))
+
+
+def check_arms(path: Path, group: Config, report: Report) -> None:
+    if not isinstance(group["arms"], list) or not group["arms"]:
+        raise ValueError("expected a nonempty list of arms")
+    check_seeds(group, report)
+    root = repo_root(path)
+    if root is None:
+        raise ValueError("cannot locate pyproject.toml for configs/fairness_policy.yaml")
+    arms = {}
+    manifests = set()
+    for arm in group["arms"]:
+        name = arm["name"]
+        try:
+            resolved, _ = _load_config(path.parent / arm["config"], root)
+            config = flatten(resolved)
+        except INPUT_ERRORS as exc:
+            report.error(f"{name}: {exc}")
+            continue
+        arms[name] = config
+        if "selection.split" not in config:
+            report.warnings.append(f"{report.group_id}: warning: {name} missing selection.split")
+        elif "test" in str(config["selection.split"]).lower():
+            report.error(f"{name}: selection.split contains test: {config['selection.split']!r}")
+        if "data.manifest" in config:
+            manifest = config["data.manifest"]
+            if isinstance(manifest, str) and manifest:
+                manifests.add(manifest)
+            else:
+                report.error(f"{name}: expected a path for data.manifest")
+
+    compare(arms, group.get("allowed_differences", []), budget_segments(root), report)
+    if manifests:
+        protected = read_config(root / "configs/protected_data.yaml")
+        for manifest in sorted(manifests):
+            check_manifest(root, manifest, protected, report)
+
+
+def inspect_group(path: Path) -> Report:
+    report = Report(path.parent.name)
+    try:
+        group = read_config(path)
+        report.group_id = group["id"]
+        check_arms(path.resolve(), group, report)
+    except INPUT_ERRORS as exc:
+        report.error(f"{path}: {exc}")
+    return report
+
+
+def check_group(path: Path) -> list[str]:
+    """Return failures for the dashboard, excluding advisory warnings."""
+    return inspect_group(path).problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("group", type=Path, nargs="?")
+    source.add_argument("--all", type=Path, metavar="DIR")
+    args = parser.parse_args()
+    paths = sorted(args.all.glob("*/group.yaml")) if args.all else [args.group]
+    failed = False
+    for path in paths:
+        report = inspect_group(path)
+        for warning in report.warnings:
+            print(warning, file=sys.stderr)
+        if report.problems:
+            failed = True
+            for problem in report.problems:
+                print(problem)
+        else:
+            print(f"OK {report.group_id}")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
