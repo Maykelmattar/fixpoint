@@ -391,3 +391,97 @@ def test_set_refuses_done_with_continuation_line(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert (result.stdout + result.stderr).strip()
     assert path.read_bytes() == original_bytes
+
+
+def test_set_refuses_quoted_multiline_value_containing_unindented_status(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "quoted_multi.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: quoted_multi\n"
+        "title: Quoted multiline blocked reason\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        "status: blocked\n"
+        'blocked_reason: "waiting on upstream\n'
+        "status: waiting\n"
+        'still waiting"\n'
+        "created: 2026-12-18\n"
+        "done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    assert parse_front_matter(path)["blocked_reason"] == "waiting on upstream status: waiting still waiting"
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "quoted_multi", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+def test_set_refuses_indented_front_matter_mapping(tmp_path: Path) -> None:
+    path = tmp_path / "agent-tasks" / "indented_map.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "  id: indented_map\n"
+        "  title: Indented mapping\n"
+        "  milestone: M0\n"
+        "  agent: gemini\n"
+        "  risk: low\n"
+        "  status: todo\n"
+        "  created: 2026-12-18\n"
+        "  done: null\n"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    assert parse_front_matter(path)["status"] == "todo"
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "indented_map", "in_review")
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes
+
+
+@pytest.mark.parametrize(
+    ("status_line", "done_line", "target_status"),
+    [
+        ('"status": todo\n', "done: null\n", "in_review"),
+        ("'status': todo\n", "done: null\n", "in_review"),
+        ("status: todo\n", '"done": null\n', "done"),
+    ],
+)
+def test_set_refuses_quoted_status_or_done_keys(
+    tmp_path: Path, status_line: str, done_line: str, target_status: str
+) -> None:
+    path = tmp_path / "agent-tasks" / "quoted_key.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "---\n"
+        "id: quoted_key\n"
+        "title: Quoted key\n"
+        "milestone: M0\n"
+        "agent: gemini\n"
+        "risk: low\n"
+        f"{status_line}"
+        "created: 2026-12-18\n"
+        f"{done_line}"
+        "---\n"
+        "\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    assert parse_front_matter(path)["status"] == "todo"
+    original_bytes = path.read_bytes()
+
+    result = run_script(tmp_path, "--repo", str(tmp_path), "--set", "quoted_key", target_status)
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).strip()
+    assert path.read_bytes() == original_bytes

@@ -147,6 +147,107 @@ YAML_PROPERTIES_RE = re.compile(r"^(?:(?:!\S*|&\S+)[ \t]+)*")
 BLOCK_SCALAR_RE = re.compile(r"^[|>]\S*$")
 
 
+class UniqueKeySafeLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_unique_mapping(
+    loader: UniqueKeySafeLoader,
+    node: yaml.MappingNode,
+    deep: bool = False,
+) -> dict[Any, Any]:
+    loader.flatten_mapping(node)
+    mapping: dict[Any, Any] = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        try:
+            exists = key in mapping
+        except TypeError as exc:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                "found unhashable key",
+                key_node.start_mark,
+            ) from exc
+        if exists:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"found duplicate key {key!r}",
+                key_node.start_mark,
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+UniqueKeySafeLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_unique_mapping,
+)
+
+
+def parse_front_matter_mapping(front_matter_text: str) -> dict[Any, Any] | None:
+    try:
+        parsed = yaml.load(front_matter_text, Loader=UniqueKeySafeLoader)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return parsed
+
+
+def yaml_values_equal(left: Any, right: Any) -> bool:
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        if len(left) != len(right):
+            return False
+        for key, value in left.items():
+            if key not in right or not yaml_values_equal(value, right[key]):
+                return False
+        return {(type(k), k) for k in left} == {(type(k), k) for k in right}
+    if isinstance(left, list):
+        return len(left) == len(right) and all(yaml_values_equal(a, b) for a, b in zip(left, right))
+    return bool(left == right)
+
+
+def validate_updated_task_text(
+    original_lines: list[str],
+    original_bounds: tuple[int, int],
+    original_front_matter: dict[Any, Any],
+    new_text: str,
+    *,
+    status: str,
+    expected_done: date | None,
+) -> bool:
+    new_lines = new_text.splitlines(keepends=True)
+    new_bounds = find_front_matter_bounds(new_lines)
+    if new_bounds is None:
+        return False
+
+    orig_start, orig_end = original_bounds
+    new_start, new_end = new_bounds
+
+    orig_prefix = "".join(original_lines[: orig_start + 1]).encode("utf-8")
+    new_prefix = "".join(new_lines[: new_start + 1]).encode("utf-8")
+    if new_prefix != orig_prefix:
+        return False
+
+    orig_body = "".join(original_lines[orig_end:]).encode("utf-8")
+    new_body = "".join(new_lines[new_end:]).encode("utf-8")
+    if new_body != orig_body:
+        return False
+
+    new_front_matter = parse_front_matter_mapping("".join(new_lines[new_start + 1 : new_end]))
+    if new_front_matter is None:
+        return False
+
+    expected_front_matter = dict(original_front_matter)
+    expected_front_matter["status"] = status
+    expected_front_matter["done"] = expected_done
+    return yaml_values_equal(new_front_matter, expected_front_matter)
+
+
 def parse_front_matter_field(line: str, key: str) -> tuple[str, str, str, str] | None:
     match_eol = re.search(r"(\r\n|\n|\r)$", line)
     eol = match_eol.group(1) if match_eol else ""
@@ -214,14 +315,23 @@ def set_task_status(repo: Path, slug: str, status: str) -> int:
 
     with path.open("r", encoding="utf-8", newline="") as handle:
         text = handle.read()
-    lines = text.splitlines(keepends=True)
-    bounds = find_front_matter_bounds(lines)
+    original_lines = text.splitlines(keepends=True)
+    bounds = find_front_matter_bounds(original_lines)
     if bounds is None:
         print(f"Error: missing YAML front matter in {path}", file=sys.stderr)
         return 1
 
     start, end = bounds
-    done_value = date.today().isoformat() if status == "done" else "null"
+    original_front_matter = parse_front_matter_mapping("".join(original_lines[start + 1 : end]))
+    if original_front_matter is None:
+        print(f"Error: invalid YAML front matter in {path}", file=sys.stderr)
+        return 1
+
+    today = date.today()
+    done_value = today.isoformat() if status == "done" else "null"
+    expected_done: date | None = today if status == "done" else None
+
+    lines = list(original_lines)
     found_status = False
     found_done = False
 
@@ -251,14 +361,30 @@ def set_task_status(repo: Path, slug: str, status: str) -> int:
             break
 
     fm_eol = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    insert_at = end
     if not found_status:
-        lines.insert(end, f"status: {status}{fm_eol}")
-        end += 1
+        lines.insert(insert_at, f"status: {status}{fm_eol}")
+        insert_at += 1
     if not found_done:
-        lines.insert(end, f"done: {done_value}{fm_eol}")
+        lines.insert(insert_at, f"done: {done_value}{fm_eol}")
+
+    new_text = "".join(lines)
+    if not validate_updated_task_text(
+        original_lines,
+        bounds,
+        original_front_matter,
+        new_text,
+        status=status,
+        expected_done=expected_done,
+    ):
+        print(
+            f"Error: refusing to update {path}: update would alter unrelated content or produce invalid YAML",
+            file=sys.stderr,
+        )
+        return 1
 
     with path.open("w", encoding="utf-8", newline="") as handle:
-        handle.write("".join(lines))
+        handle.write(new_text)
     return 0
 
 
