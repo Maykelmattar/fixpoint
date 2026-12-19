@@ -3,7 +3,7 @@
     fixpoint extract <target.yaml>... [--out DIR] [--tools eva,wp] [--jobs N] [--timeout S]
         Runs the analyses on each target and writes, under DIR/<name> (default out/<name>):
         the raw tool outputs, facts.jsonl (normalized facts) and summary.json.
-    fixpoint tasks <facts.jsonl>... [--out tasks/tasks.jsonl] [--max-per-family N]
+    fixpoint tasks <facts.jsonl>... [--out tasks/tasks.jsonl] [--max-per-family N] [--balance MAX_SHARE]
         Turns facts into question/answer tasks (see fixpoint.tasks).
     fixpoint import-oscs <project dir>... [--out targets/oscs]
         Writes one target spec per analysis target of open-source-case-studies projects.
@@ -70,10 +70,22 @@ def extract(args: argparse.Namespace) -> None:
         raise SystemExit(f"{len(failed)} target(s) failed: {', '.join(failed)}")
 
 
+def _max_share(value: str) -> float:
+    share = float(value)
+    if not 0 < share < 1:
+        raise argparse.ArgumentTypeError("MAX_SHARE must be strictly between 0 and 1")
+    return share
+
+
 def make_tasks(args: argparse.Namespace) -> None:
-    generated = tasks.generate(args.facts, args.max_per_family, args.max_lines, args.seed)
+    report = {}
+    generated = tasks.generate(
+        args.facts, args.max_per_family, args.max_lines, args.seed, max_share=args.balance, balance_report=report
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     facts.write(generated, args.out)
+    if args.balance is not None:
+        args.out.with_suffix(".balance.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     counts = Counter((item["family"], item["certain"]) for item in generated)
     print(json.dumps({"tasks": len(generated), "out": str(args.out),
                       "by_family": {f"{family}{'' if certain else ' (uncertain)'}": n
@@ -106,6 +118,10 @@ def main() -> None:
     tasks_parser.add_argument("--max-per-family", type=int, default=50, help="per target")
     tasks_parser.add_argument("--max-lines", type=int, default=500, help="show whole files up to this length")
     tasks_parser.add_argument("--seed", type=int, default=0)
+    tasks_parser.add_argument(
+        "--balance", type=_max_share, metavar="MAX_SHARE",
+        help="cap each answer's share per yes/no or pair family across targets (0 < MAX_SHARE < 1, default off)",
+    )
     tasks_parser.set_defaults(run=make_tasks)
 
     import_parser = commands.add_parser("import-oscs", help="write target specs for OSCS projects")
