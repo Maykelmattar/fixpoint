@@ -1,0 +1,3 @@
+includes = ["bases/base.toml"]
+[optimizer]
+decay = 0.2

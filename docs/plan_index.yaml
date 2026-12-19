@@ -500,6 +500,8 @@ high_risk_paths:
 - configs/fairness_policy.yaml
 - tasks/train.jsonl
 - tasks/eval.jsonl
+- .gitmodules
+- code-bench/third_party/**
 - code-bench/benchmarks/**
 - code-bench/approach/**/scor*
 - code-bench/approach/environments/understanding/cruxeval/**
@@ -514,6 +516,8 @@ high_risk_paths:
 
 # Pre-registration protection applies to existing files.
 protected_paths:
+- .gitmodules
+- code-bench/third_party/**
 - code-bench/benchmarks/**
 - code-bench/approach/**/scor*
 - code-bench/approach/environments/understanding/cruxeval/**

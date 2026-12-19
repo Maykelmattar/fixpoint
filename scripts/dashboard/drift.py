@@ -40,6 +40,7 @@ def fairness(state: State) -> list[DriftItem]:
         items.append(DriftItem("fairness", "info", "Group checks", "scripts/fairness/", "fairness checker not built"))
     for group in state["groups"]:
         issues = list(group["errors"])
+        issues.extend(f"Undeclared arm or seed in {name}" for name in group["unexpected_results"])
         counts = group["counts"]
         if len(set(counts.values())) > 1:
             issues.append(f"Unequal result counts {counts}")
@@ -54,21 +55,20 @@ def fairness(state: State) -> list[DriftItem]:
 
 def data(state: State) -> list[DriftItem]:
     items = []
-    for group in state["groups"]:
-        for arm in group["arms"]:
-            if not arm["manifest"]:
-                continue
-            subject = f"{group['id']} / {arm['name']}"
-            if arm["missing"]:
-                items.append(DriftItem("data", "red", subject, group["link"], f"Missing manifest {arm['manifest']}"))
-            if not arm["logged"]:
-                items.append(DriftItem("data", "red", subject, group["link"], "Missing decontamination log"))
-            for line in arm["entries"]:
-                normalized = posixpath.normpath(line.replace("\\", "/")).lower()
-                for glob in state["protected_data"]:
-                    if matches(normalized, glob.lower()):
-                        items.append(DriftItem("data", "red", subject, group["link"], f"{line} matches {glob}"))
-                        break
+    for source in state["inputs"]:
+        if not source["manifest"] and not source["entries"]:
+            continue
+        subject, link = source["subject"], source["link"]
+        if source["missing"]:
+            items.append(DriftItem("data", "red", subject, link, f"Missing manifest {source['manifest']}"))
+        if not source["logged"]:
+            items.append(DriftItem("data", "red", subject, link, "Missing decontamination log"))
+        for line in source["entries"]:
+            normalized = posixpath.normpath(line.replace("\\", "/")).lower()
+            for glob in state["protected_data"]:
+                if matches(normalized, glob.lower()):
+                    items.append(DriftItem("data", "red", subject, link, f"{line} matches {glob}"))
+                    break
     return items
 
 
@@ -148,7 +148,7 @@ def schedule(state: State) -> list[DriftItem]:
 
 def gate_delta(group: dict) -> Decimal | None:
     gate = group.get("gate")
-    if not gate or not group["seeds"] or len(group["splits"]) > 1:
+    if not gate or not group["seeds"] or len(group["splits"]) > 1 or group["unexpected_results"]:
         return None
     if not all(arm["complete"] for arm in group["arms"]):
         return None
