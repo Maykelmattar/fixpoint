@@ -1,4 +1,4 @@
-# M0 cluster bring-up and K4 pilot
+# M0, K4 pilot and M1 encoder reproductions
 
 These are human-run commands. Use Bash in the repository root on shared storage. Keep
 the same checkout and shell throughout. Each `sbatch --wait` prints a job ID and returns
@@ -165,7 +165,7 @@ directly. On Slurm use the following one-GPU allocation from the submit shell.
 
 ```bash
 bash code-bench/scripts/setup_envs.sh traced codebench
-bash code-bench/scripts/fetch_data.sh
+bash code-bench/scripts/fetch_data.sh traced primevul
 PYTHON=$(conda run -n traced which python)
 export PYTHON
 export SEED=42
@@ -188,23 +188,38 @@ Expect 64 loss lines per pretraining arm, matching 256 IDs, checkpoints and toke
 under `runs/K4-encoder/{mlm,fixpoint}/`, and three ReVeal `score.json` files with
 `log_finetune` alongside. Use fresh copies of the pretraining checkpoints for PrimeVul.
 
-**PrimeVul dependency.** The checkout has no PrimeVul harness. Phase 1 must supply
-the approved authors' runner and release before this leg can produce a score.
-The following is the interface for a site wrapper, if available. It takes the HF model,
-K4 config and output directory, reads `SEED`, uses the registered chronological split
-and fixed 100-pair subset, and saves the predictions, pair IDs and authors' score.
-Do not score PrimeVul through the ReVeal runner or mark K4-encoder complete without it.
+The PrimeVul runner is `code-bench/benchmarks/primevul/run.sh <model> [output_dir]`.
+For the K4 pilot, keep `SEED=42` and `PAIRS=100`; the commands below otherwise stay unchanged.
 
 ```bash
 for arm in unixcoder mlm fixpoint; do
     model="$PWD/runs/K4-encoder/$arm"
     if [[ $arm == unixcoder ]]; then model=microsoft/unixcoder-base-nine; fi
-    "${gpu[@]}" "${PRIMEVUL_RUNNER:?set the approved PrimeVul wrapper path}" \
-        "$model" "$PWD/experiments/K4-encoder/base.yaml" "$PWD/runs/K4-encoder/primevul/$arm"
+    "${gpu[@]}" env PAIRS=100 bash code-bench/benchmarks/primevul/run.sh "$model" "$PWD/runs/K4-encoder/primevul/$arm"
 done
 ```
 
-## 6. K4 LLM
+## 6. M1 encoder reproductions
+
+Run the full Phase 1 encoder matrix on one GPU per array element. Submit from the repository root. It contains 60 TRACED-suite
+runs (including the separate full-train ReVeal variant) and 3 PrimeVul runs, for 63 elements.
+The ReVeal full-train diagnostic run trains on all 15,867 released train rows for five epochs,
+keeps the final checkpoint with no selection, then predicts on test. The paper selected on an
+unreleased 2,268-row validation split (TRACED Table 2), so this run does not reproduce TRACED.
+It shows the effect of the rows our carved split removes from training; its numbers are never used as results.
+
+```bash
+bash code-bench/scripts/setup_envs.sh traced codebench
+bash code-bench/scripts/fetch_data.sh traced traced-full primevul
+uv run python scripts/cluster/m1_encoders.py --list
+sbatch --array=0-62 scripts/cluster/m1_encoders.sbatch
+uv run python scripts/power/collect.py --runs runs/m1 --output configs/power_inputs.yaml --reproductions docs/reproductions.yaml
+```
+
+The array skips a run when its `score.json` exists. Review the ordered list before submission;
+the last three entries are UniXcoder on PrimeVul with seeds 123456, 42 and 43.
+
+## 7. K4 LLM
 
 ```bash
 for arm in shuffled fixpoint; do

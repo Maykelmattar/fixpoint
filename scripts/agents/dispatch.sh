@@ -4,6 +4,9 @@ set -euo pipefail
 agent="$1"; slug="$2"
 root="$(git rev-parse --show-toplevel)"
 source "$root/configs/agents.env"
+if [ "$agent" = codex ] && [ "${CODEX_AVAILABLE:-1}" != 1 ]; then
+  echo "Codex is not available (CODEX_AVAILABLE=0 in configs/agents.env); dispatch to gemini" >&2; exit 1
+fi
 if [ "$agent" = claude ] && [ -n "${CLAUDECODE:-}" ]; then
   echo "Claude implements tasks inside the orchestrator session; create the worktree with new-task.sh claude $slug." >&2
   exit 2

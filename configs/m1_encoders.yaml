@@ -1,0 +1,7 @@
+seeds: [42, 43, 44]
+tasks: [poj104, devign, reveal, d2a, reveal-full]
+models: [traced, unixcoder, codebert, graphcodebert]
+primevul:
+  seeds: [123456, 42, 43]
+  task: primevul
+  model: unixcoder

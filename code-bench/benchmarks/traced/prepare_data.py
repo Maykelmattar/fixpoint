@@ -80,7 +80,7 @@ def split_reveal_valid(header: list[str], rows: list[list[str]]) -> tuple[list[l
     return train, [row for i, row in enumerate(rows) if i in valid]
 
 
-def prepare(release: Path, out: Path) -> None:
+def prepare(release: Path, out: Path, reveal_full: bool = False) -> None:
     clone_in, clone_out = release / "data" / "clone", out / "clone"
     clone_splits = {}
     for split in ("train", "valid", "test"):
@@ -106,6 +106,9 @@ def prepare(release: Path, out: Path) -> None:
             _, splits["valid"] = read_tsv(src / "valid_func.csv")
             for split in splits:
                 shutil.copyfile(src / f"{split}_func.csv", dst / f"{split}_func.csv")
+        elif dataset == "ReVEAL" and reveal_full:
+            shutil.copyfile(src / "train_func.csv", dst / "train_func.csv")
+            shutil.copyfile(src / "test_func.csv", dst / "test_func.csv")
         else:
             splits["train"], splits["valid"] = split_reveal_valid(header, splits["train"])
             shutil.copyfile(src / "test_func.csv", dst / "test_func.csv")
@@ -126,10 +129,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--reveal-full", action="store_true", help="Use the full released ReVeal train split")
     args = parser.parse_args()
     if args.out.exists():
         shutil.rmtree(args.out)
-    prepare(args.release, args.out)
+    prepare(args.release, args.out, args.reveal_full)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ def mde(seed_std: float, seeds_per_arm: int) -> float:
     return delta * seed_std * sqrt(2 / seeds_per_arm)
 
 
-def sampling_floor(n_test: int, p: float, metric: str) -> float:
+def sampling_floor(n_test: int, p: float, metric: str) -> float | None:
     """Approximate one-score SE in fractions, evaluated at the mean score p.
 
     Accuracy uses a binomial model. For F1, the multinomial delta method on
@@ -37,6 +37,10 @@ def sampling_floor(n_test: int, p: float, metric: str) -> float:
         return sqrt(p * (1 - p) / n_test)
     if metric == "F1":
         return sqrt(p * (1 - p) * (2 - p) / (2 * n_test / 11))
+    if metric == "P-C":
+        return sqrt(p * (1 - p) / n_test)
+    if metric == "MAP@R":
+        return None
     raise ValueError(f"Unknown metric {metric}")
 
 
@@ -50,13 +54,15 @@ def main() -> None:
     for row in yaml.safe_load(args.inputs.read_text()):
         scores = row["seeds"].values()
         n, metric = row["n_test"], row["metric"]
-        floor = 100 * sampling_floor(n, mean(scores) / 100, metric)
+        raw_floor = sampling_floor(n, mean(scores) / 100, metric)
+        floor = None if raw_floor is None else 100 * raw_floor
         estimates = "1 seed | — | —"
         if len(scores) >= 2:
             sd = stdev(scores)
             estimates = f"{sd:.2f} | {mde(sd, 3):.2f} | {mde(sd, 5):.2f}"
-        print(f"| {row['target']} | {n} | {metric} | {estimates} | {floor:.2f} |")
-    print("\nThe floor estimates uncertainty on one test set shared by all seeds. F1 assumes ReVeal's 1:10 ratio.")
+        shown_floor = "no closed-form floor" if floor is None else f"{floor:.2f}"
+        print(f"| {row['target']} | {n} | {metric} | {estimates} | {shown_floor} |")
+    print("\nThe floor estimates uncertainty on one test set shared by all seeds. F1 assumes ReVeal's 1:10 ratio; MAP@R is skipped because it has no closed-form floor.")
 
 
 if __name__ == "__main__":
