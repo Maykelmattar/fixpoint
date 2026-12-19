@@ -1,0 +1,5 @@
+model: {base: microsoft/unixcoder-base-nine}
+optimizer: {lr: 5.0e-5}
+stage_a: {objective: static_facts}
+selection: {split: valid}
+data: {manifest: experiments/E-canary/train_manifest.txt, decontamination_log: experiments/E-canary/decontamination.log}

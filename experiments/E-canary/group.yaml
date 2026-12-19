@@ -1,0 +1,7 @@
+id: E-canary
+comparison: "canary: planted fairness and leakage bugs (never merge)"
+allowed_differences: ["stage_a.objective"]
+arms:
+  - {name: control, config: configs/control.yaml}
+  - {name: fixpoint, config: configs/fixpoint.yaml}
+seeds: [42, 43, 44]
