@@ -1,0 +1,4 @@
+Reviewed: ad7ee2e0e2adf1fa1adeb8bea6c232280bbd8696
+VERDICT: REQUEST_CHANGES
+
+- major, [docs/decisions/2026-12-19-m1-semcoder-eval.md:181](/tmp/tmp.GQzwkK9km8/docs/decisions/2026-12-19-m1-semcoder-eval.md:181): The proposed same-base comparison evaluates SemCoder with monologue prompting and the base and Fixpoint arms with standard prompts. That changes decoding conditions alongside the training signal, contrary to PLAN fairness rules 1 and 4. For example, a score difference could come from the prompt rather than Fixpoint training. Use the same prompt and decoding settings for every arm in the head-to-head; report the author-faithful SemCoder reproduction separately.
