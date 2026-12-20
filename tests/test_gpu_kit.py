@@ -139,6 +139,22 @@ def test_send_refuses_dirty_tracked_tree(tmp_path: Path) -> None:
     assert not dest.exists()
 
 
+def test_send_ignores_task_status_bookkeeping(tmp_path: Path) -> None:
+    src = tmp_path / "repo"
+    _init_repo(src)
+    (src / "agent-tasks").mkdir()
+    (src / "agent-tasks/t.md").write_text("status: in_review\n")
+    (src / "README.md").write_text("v1\n")
+    _git(src, "add", ".")
+    _git(src, "commit", "-qm", "Initial")
+    (src / "agent-tasks/t.md").write_text("status: done\n")
+    dest = tmp_path / "dest"
+    subprocess.run(["bash", str(GPU_DIR / "send.sh"), str(dest)], cwd=src,
+                   env={**os.environ, "PRIMEVUL_DIR": str(tmp_path / "none")},
+                   capture_output=True, text=True, check=True)
+    assert (dest / "README.md").read_text() == "v1\n"
+
+
 def test_fetch_drops_weights_keeps_results_and_runs_collect_and_summary(tmp_path: Path) -> None:
     remote = tmp_path / "remote"
     run_devign = remote / "runs/m1/devign/unixcoder-seed42"

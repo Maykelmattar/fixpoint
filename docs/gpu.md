@@ -40,7 +40,7 @@ Local disk needed after `fetch.sh` is a few hundred MB (model weights and optimi
 
 ### 1. Send the checkout and PrimeVul data (locally)
 
-Run from the repository root with a clean tracked tree (commit or stash tracked edits first so the run maps to a commit). If the four verified PrimeVul JSONL files are already at `${PRIMEVUL_DIR:-$HOME/data/primevul/download}`, they are synced into `code-bench/data/primevul/` so `fetch_data.sh` verifies their sizes and SHA-256 digests and skips Google Drive.
+Run from the repository root with a clean tracked tree (commit or stash tracked edits first so the run maps to a commit). Task-status edits under `agent-tasks/` do not count: they never affect a run. If the four verified PrimeVul JSONL files are already at `${PRIMEVUL_DIR:-$HOME/data/primevul/download}`, they are synced into `code-bench/data/primevul/` so `fetch_data.sh` verifies their sizes and SHA-256 digests and skips Google Drive.
 
 ```bash
 bash scripts/gpu/send.sh user@host:fixpoint

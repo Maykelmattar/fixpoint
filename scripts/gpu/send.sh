@@ -16,9 +16,9 @@ fi
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
 
-if [[ -n $(git status --porcelain --untracked-files=no --ignore-submodules=dirty) ]]; then
+if [[ -n $(git status --porcelain --untracked-files=no --ignore-submodules=dirty -- . ':!agent-tasks') ]]; then
   echo "Refusing to send: tracked files have uncommitted changes. Commit or stash them first." >&2
-  git status --short --untracked-files=no --ignore-submodules=dirty >&2
+  git status --short --untracked-files=no --ignore-submodules=dirty -- . ':!agent-tasks' >&2
   exit 1
 fi
 
