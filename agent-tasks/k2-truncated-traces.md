@@ -6,10 +6,10 @@ plan_sections: ["Before kickoff: K2"]
 experiments: [E1, E3, E9, E14]
 agent: claude
 risk: high
-status: in_review
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # K2: keep step-capped traces truncated
 
