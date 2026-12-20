@@ -6,10 +6,10 @@ plan_sections: []
 experiments: []
 agent: claude
 risk: low
-status: in_review
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 Human, 2026-12-19: Codex is no longer available; exclude it. `CODEX_AVAILABLE=0` in configs/agents.env makes
 dispatch.sh refuse Codex and review.sh skip it. Default reviewers become Gemini for Claude's work and Claude for

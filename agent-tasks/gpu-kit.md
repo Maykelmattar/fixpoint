@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art", "Compute"]
 experiments: [E1, E2, E3]
 agent: gemini
 risk: medium
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-20
-done: ""
+done: 2026-12-20
 ---
 # Goal
 The human has no Slurm cluster at hand and will rent one Linux GPU machine reached over SSH (one or more GPUs,

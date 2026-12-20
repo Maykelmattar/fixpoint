@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art"]
 experiments: [E7, E8]
 agent: codex
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 Implement the Decision section of docs/decisions/2026-12-19-m1-semcoder-eval.md, items 1 and 2, exactly as written,
