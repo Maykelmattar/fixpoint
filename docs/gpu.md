@@ -1,12 +1,12 @@
 # Running M1 reproductions on a rented SSH GPU machine
 
-When no Slurm cluster is available (see [docs/cluster.md](cluster.md) for Slurm), use the three scripts under `scripts/gpu/` to send a clean checkout to a rented Linux GPU machine, run all ready M1 encoder and SemCoder evaluations unattended and resumably, and pull the scored results back locally.
+When no Slurm cluster is available (see [docs/cluster.md](cluster.md) for Slurm), use the three scripts under `scripts/gpu/` to send a clean checkout to a rented Linux GPU machine, run all ready M1 encoder, SemCoder, REval and CRUXEval-X evaluations unattended and resumably, and pull the scored results back locally.
 
 ## Requirements
 
 ### Software on the GPU host
 - Linux with NVIDIA driver (`nvidia-smi` working)
-- `conda`, `uv`, `git`, `rsync`
+- `conda`, `uv`, `git`, `rsync`, and `g++` (CRUXEval-X C++ scoring compiles the model's answers)
 - `tmux` (recommended) or `nohup` for unattended sessions
 - Outbound network access for PyTorch/pip wheels, Hugging Face checkpoints/datasets, and Google Drive (TRACED release; PrimeVul too if not transferred locally)
 
@@ -15,7 +15,9 @@ When no Slurm cluster is available (see [docs/cluster.md](cluster.md) for Slurm)
 - **Other M1 encoder runs** (indices 0–59: POJ-104, Devign, ReVeal, D2A, ReVeal full): **16 GB+ VRAM**.
 - **SemCoder 6.7B** (`semcoder/semcoder_1030`, `semcoder/semcoder_s_1030`, fp16 via vLLM): **24 GB+ VRAM**.
 
-Multi-GPU machines speed up `m1` linearly: `run.sh m1` launches one worker per GPU (`i % N == g`). `semcoder` runs sequentially on GPU 0.
+- **CodeLlama-7B-Instruct** (REval, CRUXEval-X C++; fp16 via vLLM): **24 GB+ VRAM**.
+
+Multi-GPU machines speed up `m1` linearly: `run.sh m1` launches one worker per GPU (`i % N == g`). `semcoder` and `codellama` run sequentially on GPU 0.
 
 ### Disk space
 Plan for **120–150 GB** of free disk space on the GPU host:
@@ -32,6 +34,7 @@ Local disk needed after `fetch.sh` is a few hundred MB (model weights and optimi
 | `setup` (conda envs, apex, `uv sync`, data fetch) | ~15–25 min | ~15–25 min | ~15–25 min |
 | `m1` (63 encoder runs: 60 TRACED-suite + 3 PrimeVul) | ~15–30 h | ~4–8 h | ~2–4 h |
 | `semcoder` (6 evaluations on GPU 0) | ~2–4 h | ~2–4 h | ~2–4 h |
+| `codellama` (REval × 5 repeats, CRUXEval-X C++) | ~1–3 h | ~1–3 h | ~1–3 h |
 
 ## End-to-end commands
 
@@ -63,7 +66,7 @@ mkdir -p runs
 nohup bash scripts/gpu/run.sh all > runs/run.log 2>&1 &
 ```
 
-You can also run phases separately: `setup`, `m1`, or `semcoder`. `run.sh` writes `runs/revision.txt` (git HEAD, submodule status, `nvidia-smi -L`), prints `nvidia-smi`, and refuses to start if any GPU already has active compute processes (override with `FORCE=1`).
+You can also run phases separately: `setup`, `m1`, `semcoder` or `codellama`. `all` runs them in that order. `run.sh` writes `runs/revision.txt` (git HEAD, submodule status, `nvidia-smi -L`), prints `nvidia-smi`, and refuses to start if any GPU already has active compute processes (override with `FORCE=1`).
 
 ### Watch progress
 
@@ -72,6 +75,7 @@ From another shell on the GPU host:
 ```bash
 tail -f runs/m1/logs/0.log                                  # follow a specific M1 index
 tail -f runs/llm/logs/semcoder-cruxeval-i.log               # follow a SemCoder evaluation
+tail -f runs/llm/logs/codellama-reval.log                   # follow REval (or codellama-cruxeval-x-cpp)
 ls runs/m1/*/*/score.json | wc -l                           # completed M1 encoder runs (out of 63)
 cat runs/m1/failed.txt runs/llm/failed.txt 2>/dev/null      # failed runs so far
 ```
@@ -98,3 +102,4 @@ This rsyncs `<src>/runs/` into local `runs/` and the LLM generations in `<src>/c
   ```
 - **GPU selection / overrides:** Set `NUM_GPUS=N` to cap how many GPUs `m1` uses (default: count from `nvidia-smi -L`). Set `FORCE=1` only if an existing GPU process reported by `nvidia-smi` is expected and safe to share the host with.
 - **Corrupted partial output:** If a run crashed while writing `score.json` or a scored JSON file, remove that run's directory before rerunning so it is recomputed cleanly.
+- **REval and CRUXEval-X outputs** stay under `code-bench/runs/llm/{reval,cruxeval-x}/CodeLlama-7b-Instruct-hf/`; a run counts as finished when its `score.json` exists. CRUXEval-X's comparable number is `aligned_scores` (the 501 problems present in all 19 languages); `scores` is diagnostic.

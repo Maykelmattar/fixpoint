@@ -2,7 +2,8 @@
 """Print a read-only summary table of local M1 reproduction results vs published targets.
 
 Reads encoder results from runs/m1/**/result*.json, SemCoder results from CRUXEval
-scored_results.json (pass_at_1) and LiveCodeBench *_eval.json ([0]["pass@1"]), and
+scored_results.json (pass_at_1) and LiveCodeBench *_eval.json ([0]["pass@1"]), REval and
+CRUXEval-X results from their score.json (CRUXEval-X: the 19-language aligned set), and
 failure logs from runs/m1/failed.txt and runs/llm/failed.txt. Never writes any file.
 """
 
@@ -25,6 +26,31 @@ SEMCODER_TARGETS: dict[str, tuple[str, str]] = {
     "semcoder-s-cruxeval-o": ("cruxeval", "llm/cruxeval/semcoder_s_1030/monologue_temp0.2_output/scored_results.json"),
     "semcoder-s-livecodebench-code-execution": ("lcb", "llm/livecodebench/semcoder_s_1030"),
 }
+
+# score.json files written by code-bench/benchmarks/llm/{reval,cruxeval_x}.sh: target -> (path, keys).
+CODELLAMA = "llm/reval/CodeLlama-7b-Instruct-hf/score.json"
+CRUX_X = "llm/cruxeval-x/CodeLlama-7b-Instruct-hf/score.json"
+SCORE_JSON_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
+    **{f"codellama-7b-instruct-reval-{k}": (CODELLAMA, (k,)) for k in ("coverage", "state", "path", "output", "ic")},
+    # Primary CRUXEval-X metric: the 19-language aligned problem set.
+    "codellama-7b-instruct-cruxeval-x-cpp-input": (CRUX_X, ("aligned_scores", "cpp", "input", "pass@1_pct")),
+    "codellama-7b-instruct-cruxeval-x-cpp-output": (CRUX_X, ("aligned_scores", "cpp", "output", "pass@1_pct")),
+}
+LLM_TARGETS = [*SEMCODER_TARGETS, *SCORE_JSON_TARGETS]
+
+
+def load_score_json_results(search_roots: list[Path]) -> dict[str, float]:
+    results: dict[str, float] = {}
+    for target, (rel_path, keys) in SCORE_JSON_TARGETS.items():
+        for root in search_roots:
+            candidate = root / rel_path
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                value = json.loads(candidate.read_text())
+                for key in keys:
+                    value = value[key]
+                results[target] = float(value)
+                break
+    return results
 
 
 def load_m1_matrix(config_path: Path) -> list[tuple[str, str, int]]:
@@ -138,6 +164,7 @@ def format_summary(
 
     encoder_results = load_encoder_results(runs_dir / "m1")
     semcoder_results = load_semcoder_results([runs_dir, code_bench_runs_dir])
+    semcoder_results.update(load_score_json_results([runs_dir, code_bench_runs_dir]))
 
     m1_failed_raw = read_unique_lines(runs_dir / "m1/failed.txt")
     llm_failed = read_unique_lines(runs_dir / "llm/failed.txt")
@@ -201,7 +228,7 @@ def format_summary(
         missing = [s for s in exp if s not in present and s not in failed]
         if missing:
             missing_targets.append(f"{target} (seeds {','.join(str(s) for s in missing)})")
-    for target in SEMCODER_TARGETS:
+    for target in LLM_TARGETS:
         if target not in semcoder_results and target not in llm_failed_set:
             missing_targets.append(target)
     if missing_targets:
