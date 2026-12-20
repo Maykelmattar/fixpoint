@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art"]
 experiments: [E2, E3]
 agent: claude
 risk: high
-status: in_review
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 PR 23 merged before its round-2 fixes were committed (a failed copy step stopped the commit). This applies Gemini's
 round-2 findings from reviews/codex__m1-encoder-matrix/gemini.md:

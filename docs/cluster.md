@@ -201,6 +201,8 @@ done
 
 ## 6. M1 encoder reproductions
 
+For a rented SSH GPU machine without Slurm, use the send/run/fetch kit in [docs/gpu.md](gpu.md).
+
 Run the full Phase 1 encoder matrix on one GPU per array element. Submit from the repository root. It contains 60 TRACED-suite
 runs (including the separate full-train ReVeal variant) and 3 PrimeVul runs, for 63 elements.
 The ReVeal full-train diagnostic run trains on all 15,867 released train rows for five epochs,

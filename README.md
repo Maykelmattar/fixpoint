@@ -92,8 +92,9 @@ LOCAL_API_KEY=EMPTY uv run vf-eval static-facts -m Qwen/Qwen3-1.7B --env.agent.h
 ## On the cluster (Apptainer/Singularity)
 
 Start with the [M0 and K4 runbook](docs/cluster.md) for image builds, the clamp and two-GPU
-smoke checks, pilot data preparation and matched runs. The general commands below use the
-default image paths.
+smoke checks, pilot data preparation and matched runs. For running M1 reproductions on a
+rented SSH GPU machine without Slurm, see the [rented GPU runbook](docs/gpu.md). The general
+commands below use the default image paths.
 
 ```bash
 apptainer build containers/analyzers.sif containers/analyzers.def   # Frama-C 32.1 from opam + plugin + CLI

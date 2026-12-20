@@ -6,10 +6,10 @@ plan_sections: ["Milestones and order of work: M0", "Before kickoff: K4", "Compu
 experiments: [K4-encoder, K4-llm]
 agent: codex
 risk: high
-status: todo
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 Everything the human needs to bring the cluster up and run the K4 pilot, as commands to copy. Agents never run
