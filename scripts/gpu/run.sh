@@ -2,7 +2,7 @@
 # Run M1 setup, encoder reproductions, and SemCoder evaluations on an SSH GPU host.
 # Safe to rerun after a crash or disconnect: finished runs are skipped.
 #
-#   scripts/gpu/run.sh <setup|m1|semcoder|all>
+#   scripts/gpu/run.sh <setup|m1|semcoder|codellama|all>
 #     FORCE=1        run even if nvidia-smi reports active GPU compute processes
 #     NUM_GPUS=N     override GPU count detected from `nvidia-smi -L` (m1)
 #     INDICES="0 5"  restrict m1 to a space-separated subset of matrix indices
@@ -10,9 +10,9 @@ set -euo pipefail
 
 mode=${1:-}
 case "$mode" in
-  setup|m1|semcoder|all) ;;
+  setup|m1|semcoder|codellama|all) ;;
   *)
-    echo "Usage: scripts/gpu/run.sh <setup|m1|semcoder|all>" >&2
+    echo "Usage: scripts/gpu/run.sh <setup|m1|semcoder|codellama|all>" >&2
     exit 2
     ;;
 esac
@@ -238,7 +238,10 @@ run_semcoder_lcb() {
 
 run_semcoder() {
   mkdir -p runs/llm/logs
-  rm -f runs/llm/failed.txt
+  if [[ -f runs/llm/failed.txt ]]; then
+    grep -v '^semcoder' runs/llm/failed.txt > runs/llm/failed.tmp || true
+    mv runs/llm/failed.tmp runs/llm/failed.txt
+  fi
   local status=0
   local pair model prefix
   for pair in "semcoder/semcoder_1030:semcoder" "semcoder/semcoder_s_1030:semcoder-s"; do
@@ -260,9 +263,49 @@ run_semcoder() {
   return "$status"
 }
 
+# REval and CRUXEval-X (C++) Phase 1 checks on CodeLlama-7B-Instruct, on GPU 0.
+# Outputs and score.json stay under code-bench/runs/llm/ (fetched by fetch.sh).
+run_codellama() {
+  local model=codellama/CodeLlama-7b-Instruct-hf
+  local name=CodeLlama-7b-Instruct-hf
+  local status=0 target score
+  mkdir -p runs/llm/logs
+  if [[ -f runs/llm/failed.txt ]]; then
+    grep -v -x -e codellama-reval -e codellama-cruxeval-x-cpp runs/llm/failed.txt > runs/llm/failed.tmp || true
+    mv runs/llm/failed.tmp runs/llm/failed.txt
+  fi
+  for target in codellama-reval codellama-cruxeval-x-cpp; do
+    if [[ $target == codellama-reval ]]; then
+      score=code-bench/runs/llm/reval/$name/score.json
+    else
+      score=code-bench/runs/llm/cruxeval-x/$name/score.json
+    fi
+    if [[ -s $score ]]; then
+      echo "Skipping existing $score" >>"runs/llm/logs/${target}.log"
+      continue
+    fi
+    {
+      echo "=== $(date -Iseconds) $target gpu=0 ==="
+      if [[ $target == codellama-reval ]]; then
+        CUDA_VISIBLE_DEVICES=0 bash code-bench/benchmarks/llm/reval.sh "$model"
+      else
+        CUDA_VISIBLE_DEVICES=0 LANGS=cpp bash code-bench/benchmarks/llm/cruxeval_x.sh "$model"
+      fi
+    } >>"runs/llm/logs/${target}.log" 2>&1 || echo "exit status $?" >>"runs/llm/logs/${target}.log"
+    if [[ ! -s $score ]]; then
+      echo "$target" >> runs/llm/failed.txt
+      status=1
+    fi
+  done
+  return "$status"
+}
+
 case "$mode" in
   setup)
     run_setup
+    ;;
+  codellama)
+    run_codellama
     ;;
   m1)
     run_m1
@@ -275,6 +318,7 @@ case "$mode" in
     overall=0
     run_m1 || overall=1
     run_semcoder || overall=1
+    run_codellama || overall=1
     exit "$overall"
     ;;
 esac
