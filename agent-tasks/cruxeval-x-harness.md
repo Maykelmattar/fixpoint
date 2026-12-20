@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art", "Benchmarks"]
 experiments: [E7]
 agent: gemini
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-20
-done: ""
+done: 2026-12-20
 ---
 # Goal
 docs/PLAN.md lists CRUXEval-X (Xu et al., ACL 2025, arXiv 2408.13001) among the official LLM harnesses; the study
