@@ -478,13 +478,34 @@ reproduction_targets:
   published: null
   source: PLAN.md Phase 1
   note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
-- id: base-cruxeval-x
-  benchmark: CRUXEval-X
-  model: null
-  metric: null
+- id: codellama-7b-instruct-cruxeval-x-cpp-input
+  benchmark: CRUXEval-X C++ input reasoning
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: pass@1
+  published: 36.0
+  source: CRUXEval-X (arXiv 2408.13001v2, ACL 2025) Table 2, CodeLlama-Instruct 7B row, input reasoning, cpp column
+  note: Greedy decoding (Section 3.1). Same model as the REval target. The row's Java cell (38.2) matches the leaderboard's default tab.
+- id: codellama-7b-instruct-cruxeval-x-cpp-output
+  benchmark: CRUXEval-X C++ output reasoning
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: pass@1
+  published: 35.6
+  source: CRUXEval-X (arXiv 2408.13001v2, ACL 2025) Table 2, CodeLlama-Instruct 7B row, output reasoning, cpp column
+  note: Greedy decoding (Section 3.1). The row's Java cell (24.4) matches the leaderboard's default tab.
+- id: codellama-7b-instruct-cruxeval-x-avg-input
+  benchmark: CRUXEval-X 19-language mean, input reasoning
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: pass@1
   published: null
-  source: PLAN.md Phase 1
-  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+  source: CRUXEval-X (arXiv 2408.13001v2, ACL 2025) Table 2, CodeLlama-Instruct 7B row, input reasoning
+  note: Table 2 prints no per-model average. The unweighted mean of the 19 printed cells is 39.7 (our arithmetic, not a published value).
+- id: codellama-7b-instruct-cruxeval-x-avg-output
+  benchmark: CRUXEval-X 19-language mean, output reasoning
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: pass@1
+  published: null
+  source: CRUXEval-X (arXiv 2408.13001v2, ACL 2025) Table 2, CodeLlama-Instruct 7B row, output reasoning
+  note: Table 2 prints no per-model average. The unweighted mean of the 19 printed cells is 34.1 (our arithmetic, not a published value).
 - id: base-swe-bench-verified
   benchmark: SWE-bench Verified
   model: null

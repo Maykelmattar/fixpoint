@@ -10,3 +10,6 @@
 [submodule "code-bench/third_party/cruxeval"]
 	path = code-bench/third_party/cruxeval
 	url = https://github.com/facebookresearch/cruxeval.git
+[submodule "code-bench/third_party/cruxeval-x"]
+	path = code-bench/third_party/cruxeval-x
+	url = https://github.com/CRUXEVAL-X/cruxeval-x.git
