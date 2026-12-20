@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art"]
 experiments: []
 agent: gemini
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 scripts/power/collect.py turns runs/power/*/result.json into configs/power_inputs.yaml. Phase 1 needs the same seeds in

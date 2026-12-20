@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art", "Benchmarks", "Befo
 experiments: [E2, E3, E11]
 agent: codex
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 docs/PLAN.md Phase 1 adds PrimeVul (Ding et al., ICSE 2025), "use the authors' release and metrics", reproducing the

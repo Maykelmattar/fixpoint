@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art"]
 experiments: [E2, E3]
 agent: codex
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 Give the human one command per cluster step to run every Phase 1 encoder reproduction, then collect the results.
