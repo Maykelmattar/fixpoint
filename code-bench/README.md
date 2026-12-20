@@ -8,7 +8,7 @@ Benchmarks for comparing our code models against TRACED, the CodeXGLUE baselines
 ```
 benchmarks/traced/     TRACED + CodeXGLUE encoder tasks (TRACED's own scripts, CodeXGLUE evaluators)
 benchmarks/primevul/   PrimeVul encoder fine-tuning and authors' vulnerability metrics
-benchmarks/llm/        vLLM server + official CRUXEval, EvalPlus and LiveCodeBench harnesses
+benchmarks/llm/        vLLM server + official CRUXEval, EvalPlus, LiveCodeBench and REval harnesses
 benchmarks/swebench/   SWE-bench Verified: mini-swe-agent scaffold + official harness
 approach/              verifiers project (uv): our tasksets, e.g. environments/understanding/cruxeval
 third_party/           pinned upstream code (git submodules)
@@ -29,7 +29,7 @@ Three environments, because the upstream code pins incompatible stacks:
 | Environment | What runs in it | Key pins |
 |---|---|---|
 | conda `traced` (Python 3.8) | TRACED's fine-tuning scripts | torch 1.12.1+cu113, transformers 4.24.0, apex 22.03 |
-| conda `codebench` (Python 3.11) | vLLM server, CRUXEval, EvalPlus, LiveCodeBench | vllm 0.32.0, torch 2.13.0 |
+| conda `codebench` (Python 3.11) | vLLM server, CRUXEval, EvalPlus, LiveCodeBench, REval | vllm 0.32.0, torch 2.13.0 |
 | uv `approach/`, uv `benchmarks/swebench/` | verifiers tasksets; mini-swe-agent + swebench | verifiers 0.4.1.dev117; mini-swe-agent 2.4.6, swebench 5.0.2 |
 
 `setup_envs.sh` also applies two fixes the old stack needs on a recent system: it clears the executable-stack flag on torch 1.12's `libtorch_cpu.so` (glibc ≥ 2.41 refuses to load it otherwise), and pins setuptools 69 so apex builds.
@@ -110,6 +110,7 @@ COT=1 benchmarks/llm/cruxeval.sh <model>                 # chain-of-thought prom
 benchmarks/llm/evalplus.sh <model>                       # HumanEval+ and MBPP+, greedy
 benchmarks/llm/livecodebench.sh <registered model> codegeneration       # or codeexecution, testoutputprediction
 LOCAL=/path/to/ckpt NAME=ours benchmarks/llm/livecodebench.sh Qwen/Qwen2.5-Coder-7B-Instruct codegeneration
+benchmarks/llm/reval.sh <HF id or local path> [name]     # REval: coverage, state, path, output, IC (5 repeats, T=0.8)
 ```
 
 - CRUXEval runs upstream `inference/main.py` (offline vLLM, no chat template, as in its run scripts) and `evaluation/evaluate_generations.py`.
@@ -131,6 +132,36 @@ for model in semcoder/semcoder_1030 semcoder/semcoder_s_1030; do
   benchmarks/llm/livecodebench.sh "$model" codeexecution --cot_code_execution --n 1 --stop "[/ANSWER]" --dtype float16
 done
 ```
+
+#### REval
+
+```bash
+benchmarks/llm/reval.sh <HF id or local path> [name]
+# Phase 1 reproduction target (fits a 24 GB GPU; also evaluated in CRUXEval-X):
+benchmarks/llm/reval.sh codellama/CodeLlama-7b-Instruct-hf
+```
+
+Runs all four REval tasks (`coverage`, `state`, `path`, `output`) followed by `consistency` (Incremental Consistency, IC) using the authors' `evaluation.py`, prompts, dataset (`data/DREval_{data,tasks}.jsonl`), and scoring in `third_party/REval` (pinned at commit `2f148b91`), served through a local vLLM OpenAI-compatible server in the `codebench` conda env. Results land under `runs/llm/reval/<name>/run_<1..R>/` with aggregated metrics in `runs/llm/reval/<name>/score.json` (task accuracies on the 0–100 scale, Coverage F1, Avg accuracy, IC score, per-repeat results, and standard deviations). The server is stopped automatically on exit via a shell `trap`.
+
+Settings and sources (Chen et al., ICSE 2025, arXiv:2403.16437):
+
+| Setting | Default | Source |
+|---|---|---|
+| Prompt type (`PROMPT_TYPE`) | `direct` (few-shot; `cot` also supported) | Paper Section IV-C & Table III (main results) |
+| Temperature (`TEMP`) | `0.8` | Paper Section IV-D ("set the temperature to 0.8"); `evaluation.py` / `inference.py` default `0.8` |
+| Repetitions (`REPEATS`) | `5` | Paper Section IV-D ("repeated five times", mean and std); `batch_run.py` `num_repeats = 5` |
+| Max generated tokens | `256` (`direct`) / `1024` (`cot`) | Paper Section IV-D; `inference.py` (`Model.__init__`) |
+| Stop sequence | `['[/ANSWER]']` | `inference.py` (`VllmClientModel.infer`) |
+| Other decoding params | vLLM defaults | Paper Section IV-D ("default settings in vLLM") |
+| Server dtype / TP (`DTYPE`, `TP`) | `auto`, `1` | `third_party/REval/start_server.sh` (`--dtype auto`, `--tensor-parallel-size`) |
+| Server GPU util / sampler | `GPU_UTIL=0.9`, `VLLM_USE_FLASHINFER_SAMPLER=0` | `benchmarks/llm/serve.sh` |
+
+Prerequisites and deviations:
+- **`jq` (system package):** Listed by upstream `third_party/REval/README.md` because `start_server.sh` parses config JSON with `jq`. `reval.sh` writes JSON configs with Python and starts `vllm serve` directly, so `jq` is only needed if invoking upstream `start_server.sh` manually.
+- **Python requirements:** Only REval runtime dependencies missing from `codebench` were added to `benchmarks/llm/requirements.txt`, pinned (`backoff==2.2.1`, `python-dotenv==1.0.1`, `pytz==2023.3.post1`, `beautifulsoup4==4.11.2`, `lxml==5.1.0`, and `gensim==4.4.0`, bumped from `~=4.2.0` because `<4.4` requires `numpy<2` and conflicts with `pandas==3.1.0` / `vllm==0.32.0`). `staticfg` (`taskgen.py` only), `nltk` (unused by the 154 `DREval_data.jsonl` programs), and `bullet` (interactive `config` CLI only) are omitted.
+- **Upstream compatibility patch (`patches/reval-vllm.patch`):** Applied idempotently by `scripts/setup_envs.sh` without modifying the submodule commit. (1) `inference.py`: checks `'port' in kwargs` before `'gpt' in kwargs['model_id']` in `Model.new` so local served models containing `gpt` are not routed to OpenAI, and skips streaming chunks with empty `choices` in `VllmClientModel.infer` / `OpenAIModel.infer` for current vLLM/OpenAI clients. (2) `evaluation.py`: defers `from bullet import Bullet, Input` into interactive `Cli.get_input()`, and restores NumPy 1.x `np.mat` and 1-element `np.matrix.__float__` on NumPy 2.x (preserving exact `np.matrix` types) so ClassEval `KappaCalculator` (`idx=122`) runs without altering `data/DREval_data.jsonl`.
+- **Server & workspace isolation:** `reval.sh` invokes `vllm serve` directly (omitting `--disable-log-requests`, deprecated in vLLM 0.32, and omitting `--max-model-len` unless `MAX_LEN` is set so 7B models with smaller native context windows such as CodeLlama-7B at 16,384 do not fail on `serve.sh`'s 32,768 default). Each repeat runs in `runs/llm/reval/<name>/run_<r>/` with symlinks to `third_party/REval/{data,prompts}` so the submodule stays clean and `Consistency` always pairs the four task outputs from the same repeat.
+- **No GPU execution yet:** Verified offline with stubbed `vllm`/`python` executables and synthetic upstream outputs; not yet executed on a GPU.
 
 ### SWE-bench Verified
 

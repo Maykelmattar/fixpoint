@@ -1,0 +1,73 @@
+diff --git a/evaluation.py b/evaluation.py
+index f824865..c989449 100644
+--- a/evaluation.py
++++ b/evaluation.py
+@@ -7,13 +7,20 @@ import json
+ import sys
+ 
+ import numpy as np
++if not hasattr(np, "mat"):
++    np.mat = np.asmatrix
++    _orig_matrix_float = np.matrix.__float__
++    def _matrix_float(self):
++        if self.size == 1:
++            return float(self.item())
++        return _orig_matrix_float(self)
++    np.matrix.__float__ = _matrix_float
+ import pandas as pd
+ import pytz
+ 
+ from datetime import datetime
+ from pydoc import locate
+ 
+-from bullet import Bullet, Input
+ from tqdm import tqdm
+ 
+ from inference import Model
+@@ -708,6 +715,7 @@ class Cli:
+ 
+     def get_input(self):
+         import readline, glob
++        from bullet import Bullet, Input
+         def complete(text, state):
+             return (glob.glob(os.path.expanduser(text)+'*')+[None])[state]
+ 
+diff --git a/inference.py b/inference.py
+index 63d1d2c..4e895e8 100644
+--- a/inference.py
++++ b/inference.py
+@@ -35,13 +35,12 @@ class Model:
+     def new(**kwargs) -> 'Model':
+         if 'replay_task' in kwargs:
+             return ReplayModel(**kwargs)
++        elif 'port' in kwargs:
++            return VllmClientModel(**kwargs)
+         elif 'gpt' in kwargs['model_id']:
+             return OpenAIModel(**kwargs)
+         else:
+-            if 'port' in kwargs:
+-                return VllmClientModel(**kwargs)
+-            else:
+-                return VllmModel(**kwargs)
++            return VllmModel(**kwargs)
+     
+ class OpenAIModel(Model):
+     def __init__(self, model_id='gpt-3.5', temp=0.8, prompt_type='direct', **kwargs):
+@@ -67,6 +66,8 @@ class OpenAIModel(Model):
+         )
+         ans = ''
+         for chunk in completion:
++            if not chunk.choices:
++                continue
+             content = chunk.choices[0].delta.content
+             if content is not None:
+                 ans += content
+@@ -125,6 +126,8 @@ class VllmClientModel(Model):
+         )
+         ans = ''
+         for chunk in completion:
++            if not chunk.choices:
++                continue
+             content = chunk.choices[0].text
+             if content is not None:
+                 ans += content
