@@ -36,19 +36,26 @@ SCORE_JSON_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
     "codellama-7b-instruct-cruxeval-x-cpp-input": (CRUX_X, ("aligned_scores", "cpp", "input", "pass@1_pct")),
     "codellama-7b-instruct-cruxeval-x-cpp-output": (CRUX_X, ("aligned_scores", "cpp", "output", "pass@1_pct")),
 }
+# Run names that scripts/gpu/run.sh writes to runs/llm/failed.txt for these targets.
+RUN_OF_TARGET = {t: "codellama-reval" if "-reval-" in t else "codellama-cruxeval-x-cpp" for t in SCORE_JSON_TARGETS}
 LLM_TARGETS = [*SEMCODER_TARGETS, *SCORE_JSON_TARGETS]
 
 
-def load_score_json_results(search_roots: list[Path]) -> dict[str, float]:
-    results: dict[str, float] = {}
+def load_score_json_results(search_roots: list[Path]) -> dict[str, str]:
+    """Formatted value per target: REval shows mean ± std over its repeats; n is appended as '|n'."""
+    results: dict[str, str] = {}
     for target, (rel_path, keys) in SCORE_JSON_TARGETS.items():
         for root in search_roots:
             candidate = root / rel_path
             if candidate.is_file() and candidate.stat().st_size > 0:
-                value = json.loads(candidate.read_text())
+                data = json.loads(candidate.read_text())
+                value = data
                 for key in keys:
                     value = value[key]
-                results[target] = float(value)
+                std = data.get("std", {}).get(keys[0]) if len(keys) == 1 else None
+                repeats = data.get("repeats", 1) if len(keys) == 1 else 1
+                text = f"{float(value):.2f}" + (f" ± {float(std):.2f}" if std is not None and repeats > 1 else "")
+                results[target] = f"{text}|{repeats}"
                 break
     return results
 
@@ -164,7 +171,7 @@ def format_summary(
 
     encoder_results = load_encoder_results(runs_dir / "m1")
     semcoder_results = load_semcoder_results([runs_dir, code_bench_runs_dir])
-    semcoder_results.update(load_score_json_results([runs_dir, code_bench_runs_dir]))
+    score_json_results = load_score_json_results([runs_dir, code_bench_runs_dir])
 
     m1_failed_raw = read_unique_lines(runs_dir / "m1/failed.txt")
     llm_failed = read_unique_lines(runs_dir / "llm/failed.txt")
@@ -205,6 +212,10 @@ def format_summary(
             ours = f"{semcoder_results[tid]:.2f}"
             status = "failed" if tid in llm_failed_set else "—"
             table_rows.append(f"| {tid} | {published} | {ours} | 1 | {status} |")
+        elif tid in score_json_results:
+            ours, n_runs = score_json_results[tid].rsplit("|", 1)
+            status = "failed" if RUN_OF_TARGET[tid] in llm_failed_set else "—"
+            table_rows.append(f"| {tid} | {published} | {ours} | {n_runs} | {status} |")
 
     lines: list[str] = []
     if table_rows:
@@ -229,7 +240,9 @@ def format_summary(
         if missing:
             missing_targets.append(f"{target} (seeds {','.join(str(s) for s in missing)})")
     for target in LLM_TARGETS:
-        if target not in semcoder_results and target not in llm_failed_set:
+        done = target in semcoder_results or target in score_json_results
+        failed = target in llm_failed_set or RUN_OF_TARGET.get(target) in llm_failed_set
+        if not done and not failed:
             missing_targets.append(target)
     if missing_targets:
         lines.append("")

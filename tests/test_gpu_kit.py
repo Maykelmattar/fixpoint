@@ -500,7 +500,10 @@ def test_summary_prints_encoder_and_semcoder_and_writes_nothing(tmp_path: Path) 
 
     reval = cb_runs / "llm/reval/CodeLlama-7b-Instruct-hf"
     reval.mkdir(parents=True)
-    (reval / "score.json").write_text(json.dumps({"coverage": 55.0, "state": 25.5, "path": 11.0, "output": 62.0, "ic": 4.0}))
+    (reval / "score.json").write_text(json.dumps({
+        "coverage": 55.0, "state": 25.5, "path": 11.0, "output": 62.0, "ic": 4.0, "repeats": 5,
+        "std": {"coverage": 0.9, "state": 0.5, "path": 0.2, "output": 0.8, "ic": 0.1},
+    }))
     cx = cb_runs / "llm/cruxeval-x/CodeLlama-7b-Instruct-hf"
     cx.mkdir(parents=True)
     (cx / "score.json").write_text(json.dumps({
@@ -538,8 +541,8 @@ def test_summary_prints_encoder_and_semcoder_and_writes_nothing(tmp_path: Path) 
     assert "| semcoder-s-livecodebench-code-execution | 61.2 | 60.50 | 1 | — |" in out
     assert "Failed m1 runs (runs/m1/failed.txt): 17 (devign/unixcoder/seed44)" in out
     assert "Failed llm runs (runs/llm/failed.txt): semcoder-cruxeval-o" in out
-    assert "| codellama-7b-instruct-reval-state | 25.1 | 25.50 | 1 | — |" in out
-    assert "| codellama-7b-instruct-reval-ic | 4.1 | 4.00 | 1 | — |" in out
+    assert "| codellama-7b-instruct-reval-state | 25.1 | 25.50 ± 0.50 | 5 | — |" in out
+    assert "| codellama-7b-instruct-reval-ic | 4.1 | 4.00 ± 0.10 | 5 | — |" in out
     # CRUXEval-X is read from the aligned set, not the all-available diagnostic scores.
     assert "| codellama-7b-instruct-cruxeval-x-cpp-input | 36.0 | 36.33 | 1 | — |" in out
     assert "| codellama-7b-instruct-cruxeval-x-cpp-output | 35.6 | 35.00 | 1 | — |" in out
@@ -596,3 +599,18 @@ echo '{{}}' > code-bench/runs/llm/cruxeval-x/CodeLlama-7b-Instruct-hf/score.json
     subprocess.run(["bash", str(GPU_DIR / "run.sh"), "codellama"], cwd=repo, env=env,
                    capture_output=True, text=True, check=False)
     assert calls_file.read_text().splitlines() == ["reval gpu=0 model=codellama/CodeLlama-7b-Instruct-hf"]
+
+
+def test_summary_maps_codellama_run_failures_to_targets(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    (runs / "llm").mkdir(parents=True)
+    (runs / "llm/failed.txt").write_text("codellama-reval\n")
+    res = subprocess.run(
+        [sys.executable, str(GPU_DIR / "summary.py"), "--plan-index", str(ROOT / "docs/plan_index.yaml"),
+         "--m1-config", str(ROOT / "configs/m1_encoders.yaml"), "--runs", str(runs),
+         "--code-bench-runs", str(tmp_path / "code-bench/runs")],
+        capture_output=True, text=True, check=True,
+    )
+    missing = next(line for line in res.stdout.splitlines() if line.startswith("Missing runs"))
+    assert "codellama-7b-instruct-reval-" not in missing
+    assert "codellama-7b-instruct-cruxeval-x-cpp-input" in missing

@@ -20,9 +20,9 @@ When no Slurm cluster is available (see [docs/cluster.md](cluster.md) for Slurm)
 Multi-GPU machines speed up `m1` linearly: `run.sh m1` launches one worker per GPU (`i % N == g`). `semcoder` and `codellama` run sequentially on GPU 0.
 
 ### Disk space
-Plan for **120–150 GB** of free disk space on the GPU host:
+Plan for **150 GB** of free disk space on the GPU host:
 - Conda envs (`traced`, `codebench`) + `.venv`: ~20–25 GB
-- Hugging Face cache (four RoBERTa-size encoders, two 6.7B SemCoder checkpoints, datasets): ~30–35 GB
+- Hugging Face cache (four RoBERTa-size encoders, two 6.7B SemCoder checkpoints, CodeLlama-7B-Instruct, datasets): ~45–50 GB
 - TRACED and PrimeVul data: ~2 GB
 - Encoder training outputs and checkpoints under `runs/m1/` (63 runs): ~35–45 GB
 
@@ -92,7 +92,7 @@ This rsyncs `<src>/runs/` into local `runs/` and the LLM generations in `<src>/c
 
 ## On failure and resuming
 
-- **Disconnect or crash:** Rerun `bash scripts/gpu/run.sh all` (or `m1` / `semcoder`). Finished encoder runs (`score.json` present and nonempty) and finished SemCoder runs (`scored_results.json` or `*_eval.json` present and nonempty) are skipped automatically.
+- **Disconnect or crash:** Rerun `bash scripts/gpu/run.sh all` (or `m1` / `semcoder` / `codellama`). Finished encoder runs (`score.json` present and nonempty), finished SemCoder runs (`scored_results.json` or `*_eval.json` present and nonempty) and finished REval and CRUXEval-X runs (`score.json`) are skipped automatically.
 - **Inspecting failures:** Failed M1 indices are recorded in `runs/m1/failed.txt` with logs in `runs/m1/logs/<i>.log`. Failed SemCoder targets are recorded in `runs/llm/failed.txt` with logs in `runs/llm/logs/<target>.log`. `run.sh` continues through the remaining jobs and exits nonzero at the end if anything failed.
 - **Retrying specific M1 indices:**
   ```bash

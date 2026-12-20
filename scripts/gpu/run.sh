@@ -2,7 +2,7 @@
 # Run M1 setup, encoder reproductions, and SemCoder evaluations on an SSH GPU host.
 # Safe to rerun after a crash or disconnect: finished runs are skipped.
 #
-#   scripts/gpu/run.sh <setup|m1|semcoder|all>
+#   scripts/gpu/run.sh <setup|m1|semcoder|codellama|all>
 #     FORCE=1        run even if nvidia-smi reports active GPU compute processes
 #     NUM_GPUS=N     override GPU count detected from `nvidia-smi -L` (m1)
 #     INDICES="0 5"  restrict m1 to a space-separated subset of matrix indices
