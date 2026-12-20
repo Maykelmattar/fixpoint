@@ -1,4 +1,4 @@
-Reviewed: 075cd79862c176ca2d9d32624940ae186ffd3abe
+Reviewed: 69aa55d20b949a93f5858d5eb6c87a2831677f66
 # Claude review: gemini/reval-harness (risk high)
 VERDICT: APPROVE
 
@@ -8,3 +8,4 @@ VERDICT: APPROVE
 - Patch: model routing, empty-chunk guard, lazy bullet import and the NumPy 2 np.mat shim for ClassEval code. Applied idempotently by setup_envs.sh, submodule untouched.
 - Minor, non-blocking: the four tasks run concurrently against one server, which does not change any per-request result.
 Not executed on a GPU.
+- CI fix by Claude: the test module imported NumPy at top level, which CI lacks; the NumPy test now uses importorskip.
