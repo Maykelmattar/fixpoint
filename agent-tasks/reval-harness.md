@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art", "Benchmarks"]
 experiments: [E7, E19]
 agent: gemini
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-20
-done: ""
+done: 2026-12-20
 ---
 # Goal
 docs/PLAN.md lists REval (Chen et al., ICSE 2025, "Reasoning Runtime Behavior of a Program with LLM: How Far Are We?")
