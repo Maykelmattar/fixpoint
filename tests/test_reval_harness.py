@@ -12,7 +12,6 @@ import subprocess
 import sys
 import types
 
-import numpy as np
 import pytest
 import yaml
 
@@ -465,6 +464,7 @@ def test_plan_index_reval_targets() -> None:
 
 
 def test_numpy2_matrix_compat_preserves_matrix_type() -> None:
+    np = pytest.importorskip("numpy")
     # Sanity check for the exact NumPy 2 compatibility snippet carried by reval-vllm.patch.
     if hasattr(np, "mat"):
         pytest.skip("Running on NumPy 1.x where np.mat exists natively")
