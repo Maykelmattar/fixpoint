@@ -471,13 +471,36 @@ reproduction_targets:
   published: null
   source: PLAN.md Phase 1
   note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
-- id: base-reval
-  benchmark: REval
-  model: null
-  metric: null
-  published: null
-  source: PLAN.md Phase 1
-  note: Phase 1 references paper or leaderboard entries. Specific model and target unspecified.
+- id: codellama-7b-instruct-reval-coverage
+  benchmark: REval Coverage
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: Acc
+  published: 55.6
+  source: 'REval (ICSE 2025, arXiv:2403.16437) Table III (Section V, RQ1), CodeLlama-7B-Instruct few-shot (direct) prompting, T=0.8, 5 repeats: 55.6 ± 0.9 (Coverage F1: 47.2 ± 1.2)'
+- id: codellama-7b-instruct-reval-state
+  benchmark: REval State
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: Acc
+  published: 25.1
+  source: 'REval (ICSE 2025, arXiv:2403.16437) Table III (Section V, RQ1), CodeLlama-7B-Instruct few-shot (direct) prompting, T=0.8, 5 repeats: 25.1 ± 0.5'
+- id: codellama-7b-instruct-reval-path
+  benchmark: REval Path
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: Acc
+  published: 10.8
+  source: 'REval (ICSE 2025, arXiv:2403.16437) Table III (Section V, RQ1), CodeLlama-7B-Instruct few-shot (direct) prompting, T=0.8, 5 repeats: 10.8 ± 0.2'
+- id: codellama-7b-instruct-reval-output
+  benchmark: REval Output
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: Acc
+  published: 62.6
+  source: 'REval (ICSE 2025, arXiv:2403.16437) Table III (Section V, RQ1), CodeLlama-7B-Instruct few-shot (direct) prompting, T=0.8, 5 repeats: 62.6 ± 0.8'
+- id: codellama-7b-instruct-reval-ic
+  benchmark: REval IC
+  model: codellama/CodeLlama-7b-Instruct-hf
+  metric: IC
+  published: 4.1
+  source: 'REval (ICSE 2025, arXiv:2403.16437) Table III (Section V, RQ2), CodeLlama-7B-Instruct few-shot (direct) prompting, T=0.8, 5 repeats: 4.1 ± 0.1'
 - id: codellama-7b-instruct-cruxeval-x-cpp-input
   benchmark: CRUXEval-X C++ input reasoning
   model: codellama/CodeLlama-7b-Instruct-hf

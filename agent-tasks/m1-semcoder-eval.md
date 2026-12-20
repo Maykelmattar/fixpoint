@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art"]
 experiments: [E7, E8]
 agent: gemini
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 # Goal
 PLAN Phase 1 requires the SemCoder checkpoints (semcoder/semcoder_1030, semcoder/semcoder_s_1030) to reproduce their

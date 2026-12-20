@@ -12,3 +12,10 @@ pandas==3.1.0
 scikit-learn==1.9.1
 # LiveCodeBench imports HUMAN_PROMPT, which anthropic 1.0 removed; vllm needs >= 0.71.
 anthropic==0.125.0
+# REval runtime dependencies not already pulled by vllm/pandas (gensim 4.4.0 for NumPy 2.x).
+backoff==2.2.1
+python-dotenv==1.0.1
+pytz==2023.3.post1
+beautifulsoup4==4.11.2
+gensim==4.4.0
+lxml==5.1.0

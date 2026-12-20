@@ -60,6 +60,11 @@ def test_cruxeval_x_sh_syntax_and_stubbed_commands(tmp_path):
 
     crux = tmp_path / "third_party/cruxeval-x"
     (crux / "inference").mkdir(parents=True)
+    (crux / "datasets/cruxeval_preprocessed").mkdir(parents=True)
+    for lang in ("java", "cpp", "cs", "d", "go", "jl", "js", "lua", "php", "pl", "py", "r", "rb", "rkt", "rs",
+                 "scala", "sh", "swift", "ts"):
+        rows = "".join(json.dumps({"id": i}) + "\n" for i in range(3))
+        (crux / f"datasets/cruxeval_preprocessed/{lang}.jsonl").write_text(rows)
     args_log = tmp_path / "infer_call.json"
 
     # Stub upstream inference/infer_vllm.py: log argv/env and write small upstream-format outputs.
@@ -291,6 +296,26 @@ def test_score_json_from_real_phi1_cpp_output(tmp_path):
     assert data["scores"]["cpp"]["output"]["passed"] == 55
     assert data["scores"]["cpp"]["output"]["total"] == 733
     assert data["scores"]["cpp"]["output"]["skipped"] == 67
+    assert data["n_aligned"] == 501
+    assert data["aligned_scores"]["cpp"]["input"]["passed"] == 35
+    assert data["aligned_scores"]["cpp"]["input"]["total"] == 501
+
+
+def test_aligned_scores_reproduce_published_phi1_java(tmp_path):
+    """The leaderboard's phi-1 Java numbers (2.8 input, 4.6 output) come from the 19-language aligned set."""
+    phi1 = CRUXEVAL_X_SUBMODULE / "infer_results/phi-1"
+    if not (phi1 / "java_input.json").is_file():
+        pytest.skip("CRUXEval-X submodule is not checked out")
+    out_path = tmp_path / "score.json"
+    subprocess.run(
+        [sys.executable, str(CRUXEVAL_X_SCORE_PY), "--run", str(phi1), "--langs", "java",
+         "--cruxeval-x-dir", str(CRUXEVAL_X_SUBMODULE), "--output", str(out_path)],
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(out_path.read_text())
+    assert round(data["aligned_scores"]["java"]["input"]["pass@1_pct"], 1) == 2.8
+    assert round(data["aligned_scores"]["java"]["output"]["pass@1_pct"], 1) == 4.6
+    assert data["aligned_average"]["output"]["n_langs"] == 1
 
 
 def test_score_json_executes_cpp_samples_with_gpp(tmp_path):

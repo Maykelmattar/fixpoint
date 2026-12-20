@@ -6,10 +6,10 @@ plan_sections: ["Before kickoff: K2"]
 experiments: [E1, E3, E9, E14]
 agent: claude
 risk: high
-status: in_review
+status: done
 blocked_reason: ""
 created: 2026-12-19
-done: null
+done: 2026-12-19
 ---
 The K2 validation review found that loops written on one line lost their iterations: 30 of 89 completed traces had
 a line whose gcov condition count exceeded its visits in the trace. GDB's line table keeps only the first address of

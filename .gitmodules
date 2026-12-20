@@ -13,3 +13,6 @@
 [submodule "code-bench/third_party/cruxeval-x"]
 	path = code-bench/third_party/cruxeval-x
 	url = https://github.com/CRUXEVAL-X/cruxeval-x.git
+[submodule "code-bench/third_party/REval"]
+	path = code-bench/third_party/REval
+	url = https://github.com/r-eval/REval.git

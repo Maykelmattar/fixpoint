@@ -4,7 +4,7 @@
 #   scripts/setup_envs.sh [traced] [codebench] [uv]   (default: all three)
 #
 #   traced     conda, Python 3.8: TRACED's fine-tuning scripts at their pinned versions
-#   codebench  conda, Python 3.11: vLLM serving + CRUXEval/EvalPlus/LiveCodeBench harnesses
+#   codebench  conda, Python 3.11: vLLM serving + CRUXEval/EvalPlus/LiveCodeBench/REval harnesses
 #   uv         uv projects: approach/ (verifiers) and benchmarks/swebench/ (mini-swe-agent, swebench)
 set -euo pipefail
 
@@ -12,7 +12,6 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 targets=${*:-traced codebench uv}
 has_env() { conda env list | awk '{print $1}' | grep -qx "$1"; }
 
-git -C "$root" submodule update --init
 apply_patch() {
   local repo=$1 patch=$2 label=$3
   if git -C "$repo" apply --check "$patch" 2>/dev/null; then
@@ -22,8 +21,11 @@ apply_patch() {
     exit 1
   fi
 }
-apply_patch "$root/third_party/LiveCodeBench" "$root/patches/livecodebench-semcoder.patch" "LiveCodeBench"
-apply_patch "$root/third_party/cruxeval-x" "$root/patches/cruxeval-x.patch" "CRUXEval-X"
+
+git -C "$root" submodule update --init
+apply_patch "$root/third_party/LiveCodeBench" "$root/patches/livecodebench-semcoder.patch" LiveCodeBench
+apply_patch "$root/third_party/REval" "$root/patches/reval-vllm.patch" REval
+apply_patch "$root/third_party/cruxeval-x" "$root/patches/cruxeval-x.patch" CRUXEval-X
 
 for target in $targets; do
   case $target in

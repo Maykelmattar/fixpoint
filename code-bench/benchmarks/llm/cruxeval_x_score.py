@@ -39,6 +39,22 @@ ALL_LANGS: tuple[str, ...] = (
 
 TASKS: tuple[str, ...] = ("input", "output")
 
+DEFAULT_CRUXEVAL_X_DIR = Path(__file__).resolve().parents[2] / "third_party/cruxeval-x"
+
+
+def aligned_ids(cruxeval_x_dir: Path) -> set[int]:
+    """Problem ids present in all 19 languages of datasets/cruxeval_preprocessed (501 at 5c005eb7).
+
+    The paper's benchmark is the problems aligned across languages (Section 2.3.3, "500 entries"), and its
+    published numbers use this set: the authors' released phi-1 Java outputs give exactly the leaderboard's
+    2.8 (input) and 4.6 (output) on it, against 2.9 and 3.6 over all 698 Java problems.
+    """
+    per_lang = []
+    for lang in ALL_LANGS:
+        path = cruxeval_x_dir / "datasets/cruxeval_preprocessed" / f"{lang}.jsonl"
+        per_lang.append({json.loads(line)["id"] for line in path.read_text(encoding="utf-8").splitlines() if line.strip()})
+    return set.intersection(*per_lang)
+
 # Mirrors third_party/cruxeval-x/inference/untils.py (with `py` added by cruxeval-x.patch).
 INPUT_MAP: dict[str, str] = {
     "cpp": "candidate(????)",
@@ -263,9 +279,12 @@ def score_run(
     re_eval: bool = False,
 ) -> dict:
     """Score all `<lang>_{input,output}.json` files under `run_dir`."""
+    aligned = aligned_ids(cruxeval_x_dir or DEFAULT_CRUXEVAL_X_DIR)
     scores: dict[str, dict[str, dict[str, float | int]]] = {}
+    aligned_scores: dict[str, dict[str, dict[str, float | int]]] = {}
     for lang in langs:
         scores[lang] = {}
+        aligned_scores[lang] = {}
         for task in TASKS:
             path = run_dir / f"{lang}_{task}.json"
             if not path.is_file():
@@ -278,6 +297,21 @@ def score_run(
                 cruxeval_x_dir=cruxeval_x_dir,
                 re_eval=re_eval,
             )
+            aligned_scores[lang][task] = score_task_records(
+                [r for r in records if r.get("id") in aligned],
+                lang,
+                task,
+                cruxeval_x_dir=cruxeval_x_dir,
+                re_eval=re_eval,
+            )
+
+    def mean_over_langs(table: dict) -> dict[str, dict[str, float | int]]:
+        out = {}
+        for task in TASKS:
+            vals = [float(table[lang][task]["pass@1"]) for lang in langs]
+            avg = sum(vals) / len(vals) if vals else 0.0
+            out[task] = {"pass@1": avg, "pass@1_pct": round(100.0 * avg, 2), "n_langs": len(vals)}
+        return out
 
     average: dict[str, dict[str, float | int]] = {}
     for task in TASKS:
@@ -294,6 +328,11 @@ def score_run(
         "run": str(run_dir),
         "langs": langs,
         "settings": dict(UPSTREAM_SETTINGS),
+        # Primary, comparable with the paper and leaderboard: the problems present in all 19 languages.
+        "aligned_scores": aligned_scores,
+        "aligned_average": mean_over_langs(aligned_scores),
+        "n_aligned": len(aligned),
+        # Diagnostic: every problem available in each language, as infer_vllm.py evaluates them.
         "scores": scores,
         "average": average,
     }
