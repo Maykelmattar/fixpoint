@@ -25,6 +25,7 @@ apply_patch() {
 git -C "$root" submodule update --init
 apply_patch "$root/third_party/LiveCodeBench" "$root/patches/livecodebench-semcoder.patch" LiveCodeBench
 apply_patch "$root/third_party/REval" "$root/patches/reval-vllm.patch" REval
+apply_patch "$root/third_party/cruxeval-x" "$root/patches/cruxeval-x.patch" CRUXEval-X
 
 for target in $targets; do
   case $target in

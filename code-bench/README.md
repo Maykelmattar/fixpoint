@@ -107,6 +107,8 @@ vLLM runs with `VLLM_USE_FLASHINFER_SAMPLER=0` by default in these wrappers. Fla
 ```bash
 benchmarks/llm/cruxeval.sh <model>                       # CRUXEval-O and -I: raw prompts, n=10, T=0.2, pass@1/@5
 COT=1 benchmarks/llm/cruxeval.sh <model>                 # chain-of-thought prompts
+benchmarks/llm/cruxeval_x.sh <model> [name]              # CRUXEval-X input/output: 3-shot, greedy, default LANGS=cpp
+LANGS=all benchmarks/llm/cruxeval_x.sh <model> [name]    # all 19 languages
 benchmarks/llm/evalplus.sh <model>                       # HumanEval+ and MBPP+, greedy
 benchmarks/llm/livecodebench.sh <registered model> codegeneration       # or codeexecution, testoutputprediction
 LOCAL=/path/to/ckpt NAME=ours benchmarks/llm/livecodebench.sh Qwen/Qwen2.5-Coder-7B-Instruct codegeneration
@@ -133,6 +135,27 @@ for model in semcoder/semcoder_1030 semcoder/semcoder_s_1030; do
 done
 ```
 
+#### CRUXEval-X
+
+```bash
+benchmarks/llm/cruxeval_x.sh <HF id or local path> [name]         # default LANGS=cpp
+LANGS=all benchmarks/llm/cruxeval_x.sh <HF id or local path> [name]
+```
+
+Runs the authors' offline vLLM script (`third_party/cruxeval-x/inference/infer_vllm.py`, commit `5c005eb7`, matching `script/infer_vllm.bash`) in the `codebench` conda environment, then summarizes `<lang>_{input,output}.json` into `runs/llm/cruxeval-x/<name>/score.json` with `benchmarks/llm/cruxeval_x_score.py`.
+
+Settings (all from `third_party/cruxeval-x`, commit `5c005eb7`):
+- **Languages:** `LANGS` selects one or more of the 19 languages (`script/infer_vllm.bash`); default `cpp` (733 problems), `LANGS=all` selects all 19.
+- **Few-shot prompts:** 3-shot raw completion prompts from `datasets/examples/<lang>.json` and `datasets/examples_preprocessed/<lang>.jsonl` via `inference/prompt.py` (`crux_input_prompt` / `crux_output_prompt`). No chat template is applied (`inference/infer_vllm.py:121` passes `"no"` to `gen_result`).
+- **Decoding:** greedy (`temperature=0`, `n=1`, `max_tokens=512`, `stop=["[/ANSWER]"]`; `inference/infer_vllm.py:18,28-36`).
+- **vLLM engine:** `pipeline_parallel_size=1`, `tensor_parallel_size=1`, `max_num_seqs=10`, `max_num_batched_tokens=2048`, `max_model_len=2048`, `gpu_memory_utilization=0.85`, `trust_remote_code=True` (`inference/infer_vllm.py:64-73`), with `VLLM_USE_FLASHINFER_SAMPLER=0` by default as in the other wrappers.
+- **Dataset size:** `--tot_data_num 800` (`script/infer_vllm.bash`, `inference/infer_vllm.py:42`). Every problem present in `datasets/cruxeval-x/<lang>.json` is evaluated (733 for C++, 629–799 across the 19 languages).
+- **Execution scoring and toolchains:** `infer_vllm.py` executes each filled program through `MutiPL-E/evaluation/src/containerized_eval.py`. For C++, `eval_cpp.py` compiles with `g++ <path> -o <basename> -std=c++17` and runs with a 15 s timeout (`safe_subprocess.run`), matching `docker/Dockerfile` (`build-essential`). Before loading the model, `cruxeval_x_score.py --check-toolchains` verifies every required binary/artifact from `docker/Dockerfile` for the selected `LANGS` (e.g. `g++` for `cpp`; `javac`, `java`, and `/usr/multiple/javatuples-1.2.jar` for `java`) and exits with a clear message if any is missing.
+
+Deviations and patches:
+- `scripts/setup_envs.sh` idempotently applies [`patches/cruxeval-x.patch`](patches/cruxeval-x.patch) to the pinned submodule without altering prompts, decoding, or evaluation logic: (1) passes `stop=["[/ANSWER]"]` as a list to `SamplingParams` for current vLLM; (2) adds an optional `--model_path` flag to `inference/infer_vllm.py` so HF IDs and local checkpoints work independently of the run `<name>`; (3) defers unused `openai` and `simhash` imports inside `inference/untils.py` (`simhash` is not installed in `codebench`); (4) adds `"py"` to `input_map` and `lang_map` in `inference/untils.py` (omitted upstream despite `py` being in `script/infer_vllm.bash` and `containerized_eval.py`).
+- `score.json` reports pass@1 per language and task twice. `aligned_scores` and `aligned_average` are primary: they cover the 501 problems present in all 19 languages of `datasets/cruxeval_preprocessed`, the paper's aligned benchmark (Section 2.3.3). The published numbers use this set: the authors' released phi-1 Java outputs give exactly the leaderboard's 2.8 (input) and 4.6 (output) on it, against 2.9 and 3.6 over all 698 Java problems (tested). `scores` and `average` cover every problem available in each language (733 for C++), as `infer_vllm.py` evaluates them, and are diagnostic only.
+- Not yet executed on a GPU; verified locally with stubbed inference and real `g++` C++ scoring (`tests/test_cruxeval_x_harness.py`).
 #### REval
 
 ```bash
