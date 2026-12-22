@@ -8,7 +8,7 @@
     lib_entry: false                  # true: analyse `main` with unknown globals (library code)
     eva_args: [-eva-precision, "1"]
     wp_timeout: 5
-    library: [$(FIXPOINT_LIBC)/fixpoint_callbacks.c]   # analysed with the target, not mined for facts
+    library: [$(FIXPOINT_LIBC)/fixpoint_qsort.c]   # analysed with the target, not mined for facts
 """
 
 import os
@@ -62,6 +62,8 @@ class Target:
         for source in raw.pop("library", []):  # analysed like Frama-C's libc sources, not mined for facts
             if source.startswith("$(FIXPOINT_LIBC)"):
                 library.append(Path(source.replace("$(FIXPOINT_LIBC)", str(FIXPOINT_LIBC))).resolve())
+            elif source.startswith("$(FRAMAC_SHARE)"):
+                library.append(Path(source.replace("$(FRAMAC_SHARE)", framac_share())))
             else:
                 library.append((path.parent / expand_env(source, path)).resolve())
         raw["sources"], raw["library_sources"] = sources, library

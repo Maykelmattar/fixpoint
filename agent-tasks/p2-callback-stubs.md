@@ -18,7 +18,7 @@ dead. Fix the analysis configuration (docs/PLAN.md: libc stubs) before the final
 findings of the PR #36 review.
 
 # Work
-1. frama_c/libc/fixpoint_callbacks.c (analysable qsort, bsearch); a `library:` key in target specs (analysed, not
+1. frama_c/libc/fixpoint_qsort.c, fixpoint_bsearch.c (analysable qsort, bsearch); a `library:` key in target specs (analysed, not
    mined); configs/p2_codenet.yaml `callback_stubs`, added per program that calls them and does not define them.
 2. extract_codenet.py: refuse specs from another config, record the plugin hash, survive a dead worker;
    cli.py writes summary.json atomically; codenet_corpus.py does not cache compile timeouts.

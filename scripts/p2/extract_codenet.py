@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from fixpoint import cli, frama_c  # noqa: E402
+from fixpoint.spec import FIXPOINT_LIBC  # noqa: E402
 
 
 def load_manifest(path: Path) -> list[dict]:
@@ -77,6 +78,7 @@ def settings(config_path: Path, version: str) -> dict:
         "timeout": float(config["timeout"]),
         "config_sha256": hashlib.sha256(canonical).hexdigest(),
         "plugin_sha256": file_sha256(frama_c.plugin()),
+        "libc_models_sha256": {path.name: file_sha256(path) for path in sorted(FIXPOINT_LIBC.glob("*.c"))},
     }
 
 
@@ -155,8 +157,10 @@ def main() -> None:
             row = futures[future]
             try:
                 _, error, elapsed = future.result()
-            except Exception as crash:  # a worker died (e.g. out of memory): log the row, keep going
-                error, elapsed = f"worker crashed: {type(crash).__name__}: {crash}"[:500], 0.0
+            except concurrent.futures.process.BrokenProcessPool:
+                # A worker died (e.g. out of memory): the pool is unusable and the rows still pending are not failures.
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise SystemExit(f"a worker process died after {k - 1} rows ({n_failed} failed); rerun to resume")
             seconds += elapsed
             if error is None:
                 n_ok += 1

@@ -49,19 +49,39 @@ _C_NORMALIZE_RE = re.compile(
 )
 
 
-# Programs that call libc functions with callbacks get an analysable model of them (frama_c/libc), so Eva analyses
-# their comparators; programs that define a function of that name themselves keep their own.
-_CALLBACK_CALL_RE = re.compile(r"\b(qsort|bsearch)\s*\(")
-_CALLBACK_DEF_RE = re.compile(r"\b(qsort|bsearch)\s*\([^;{]*\)\s*\{")
+# libc functions that call back into user code: Frama-C specifies them in ACSL only, so Eva never analyses the
+# callbacks. A program that uses one gets its analysable model (config `callback_stubs`, frama_c/libc), unless it
+# defines a function of that name itself. Using one without <stdlib.h> leaves it implicitly declared `int f()`, which
+# conflicts with the model, and without the model its callbacks would be wrongly reported dead: such programs are
+# dropped (`dropped_callback_without_prototype`).
+_C_STRIP_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
+_STDLIB_RE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<stdlib\.h>", re.MULTILINE)
 
 
-_C_LITERAL_RE = re.compile(r'"(?:\\[\s\S]|[^"\\])*"' + r"|'(?:\\[\s\S]|[^'\\])*'")
+def strip_c(source: str) -> str:
+    """Comments and literals blanked, line splices joined; lines otherwise kept."""
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        return '""' if token[0] in "\"'" else " " + "\n" * token.count("\n")
+
+    return _C_STRIP_RE.sub(_replace, source.replace("\\\n", ""))
 
 
-def needs_callback_stubs(source: str) -> bool:
-    # Comments and literals removed: a commented-out call or "qsort(" in a string does not count.
-    stripped = _C_LITERAL_RE.sub('""', normalize_c(source))
-    return bool(_CALLBACK_CALL_RE.search(stripped)) and not _CALLBACK_DEF_RE.search(stripped)
+def callback_library(source: str, stubs: dict[str, str]) -> list[str] | None:
+    """The stub files this program needs, or None if it uses such a function without a prototype (drop it)."""
+    stripped = strip_c(source)
+    library = []
+    for name, stub in stubs.items():
+        if not re.search(rf"\b{name}\b", stripped):  # any use: call, function pointer, macro alias
+            continue
+        definition = rf"^[ \t]*(?:[A-Za-z_]\w*[ \t*]+)+\**[ \t]*{name}[ \t]*\([^;{{}}]*\)\s*\{{"
+        if re.search(definition, stripped, re.MULTILINE):  # the program's own function of that name
+            continue
+        if not _STDLIB_RE.search(stripped):
+            return None
+        library.append(str(stub))
+    return library
 
 
 @dataclass(frozen=True)
@@ -390,9 +410,9 @@ def render_spec_yaml(cand: HashedCandidate, config: dict[str, Any]) -> str:
         "lib_entry": bool(config.get("lib_entry", False)),
         "eva_args": [str(arg) for arg in config["eva_args"]],
     }
-    stubs = config.get("callback_stubs")
-    if stubs and needs_callback_stubs(cand.path.read_text(encoding="utf-8", errors="replace")):
-        spec["library"] = [str(stubs)]
+    library = callback_library(cand.path.read_text(encoding="utf-8", errors="replace"), config.get("callback_stubs") or {})
+    if library:
+        spec["library"] = library
     return yaml.dump(spec, Dumper=_YAML_DUMPER, sort_keys=False)
 
 
@@ -484,7 +504,10 @@ def select_corpus(
             "after_compile": len(hashed),
         }
 
-    unique, dropped_duplicate = collapse_duplicates(compiling)
+    stubs = config.get("callback_stubs") or {}
+    modelled = [c for c in compiling if callback_library(c.path.read_text(encoding="utf-8", errors="replace"), stubs) is not None]
+    dropped_callback = len(compiling) - len(modelled)
+    unique, dropped_duplicate = collapse_duplicates(modelled)
     selected, dropped_problem_cap = sample_per_problem(unique, int(config["per_problem_cap"]), int(config["seed"]))
 
     selected_problems = len({cand.problem_id for cand in selected})
@@ -494,6 +517,7 @@ def select_corpus(
     counts = {
         **meta_counts,
         **compile_counts,
+        "dropped_callback_without_prototype": dropped_callback,
         "dropped_duplicate": dropped_duplicate,
         "after_dedup": len(unique),
         "dropped_problem_cap": dropped_problem_cap,
