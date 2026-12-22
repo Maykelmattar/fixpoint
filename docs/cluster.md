@@ -240,3 +240,33 @@ Check the recorded policy versions and complete ID coverage in each run's
 analyzer versions, hardware, Slurm accounting, GPU hours and all failures. Apply
 the registered decision rules to both comparisons. Report null and negative results.
 Keep generated files, data and weights out of Git.
+
+## 8. Phase 2 CodeNet extraction
+
+Select the corpus, decontaminate it, then extract Eva facts (configs/p2_codenet.yaml, configs/p2_decontam.yaml).
+Outputs stay under `data/` (untracked).
+
+```bash
+export CODENET=/path/to/Project_CodeNet            # metadata/, data/, derived/
+uv run python scripts/p2/codenet_corpus.py --jobs 16  # -> data/p2/codenet/{manifest.jsonl,specs/,selection.json}
+uv run python scripts/p2/traced_exec_split.py --clusters "$CODENET/derived/duplicates/identical_problem_clusters" \
+    --out data/p2/traced_exec
+uv run python scripts/p2/decontaminate.py --manifest data/p2/codenet/manifest.jsonl --out data/p2/decontam \
+    --traced-exec data/p2/traced_exec --clusters "$CODENET/derived/duplicates/identical_problem_clusters" \
+    --primevul-dir "$PRIMEVUL_DIR" --jobs 16
+# Copy data/p2/decontam/exclude_problems.txt into exclude_problems of configs/p2_codenet.yaml (reviewed, committed).
+source ~/.config/fixpoint/framac.env   # local opam Frama-C; inside the analyzer image frama-c is on PATH instead
+uv run python scripts/p2/extract_codenet.py --manifest data/p2/decontam/kept.jsonl --jobs 16 [--shard i/N]
+```
+
+`extract_codenet.py` skips programs whose `facts.jsonl` and `summary.json` exist, so a rerun resumes and retries
+failures (`data/p2/codenet/facts/failed.jsonl`, with the reason). `--shard i/N` keeps manifest rows with index
+i mod N, for a Slurm array (`--shard $SLURM_ARRAY_TASK_ID/$SLURM_ARRAY_TASK_COUNT`) or several machines.
+`facts/extraction.json` records the Frama-C version, tools, timeout and config hash. A run with other settings into
+the same root stops.
+
+Measured on 2026-12-22 (Frama-C 32.1, Eva only, `-eva-precision 1`; a 40-program pilot, so these are estimates):
+about 0.9 s of CPU per program, about 40 KB of output per program. That makes 140,793 programs roughly 35 CPU-hours
+(about 2–3 h on 16 cores) and about 6 GB. Selection compiles about 290k unique files once (about 1 h on 14 cores,
+cached in `compile_cache.sqlite`); decontamination takes minutes. Programs Frama-C cannot parse (for example K&R
+implicit `int`) are logged as failures.
