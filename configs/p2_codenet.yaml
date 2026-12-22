@@ -20,6 +20,12 @@ cpp_args: []
 eva_args:
   - -eva-precision
   - "1"
+# Analysable models of libc functions that call back into user code, added to the spec of each program that uses them
+# (and does not define them): Frama-C's libc specifies them in ACSL only, so Eva would never analyse the comparators
+# (found by the E1 check). Programs that use them without <stdlib.h> are dropped (implicit declaration).
+callback_stubs:
+  qsort: $(FIXPOINT_LIBC)/fixpoint_qsort.c
+  bsearch: $(FIXPOINT_LIBC)/fixpoint_bsearch.c
 
 # Analyzer execution settings (scripts/p2/extract_codenet.sh)
 tools:

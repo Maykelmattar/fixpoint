@@ -49,6 +49,42 @@ _C_NORMALIZE_RE = re.compile(
 )
 
 
+# libc functions that call back into user code: Frama-C specifies them in ACSL only, so Eva never analyses the
+# callbacks. A program that uses one gets its analysable model (config `callback_stubs`, frama_c/libc), unless it
+# defines a function of that name itself. Using one without <stdlib.h> leaves it implicitly declared `int f()`, which
+# conflicts with the model, and without the model its callbacks would be wrongly reported dead: such programs are
+# dropped (`dropped_callback_without_prototype`).
+_C_STRIP_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
+_C_COMMENT_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
+_STDLIB_RE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*(?:<stdlib\.h>|\"stdlib\.h\")", re.MULTILINE)
+
+
+def strip_c(source: str) -> str:
+    """Comments and literals blanked, line splices joined; lines otherwise kept."""
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        return '""' if token[0] in "\"'" else " " + "\n" * token.count("\n")
+
+    return _C_STRIP_RE.sub(_replace, source.replace("\\\n", ""))
+
+
+def callback_library(source: str, stubs: dict[str, str]) -> list[str] | None:
+    """The stub files this program needs, or None if it uses such a function without a prototype (drop it)."""
+    stripped = strip_c(source)
+    library = []
+    for name, stub in stubs.items():
+        if not re.search(rf"\b{name}\b", stripped):  # any use: call, function pointer, macro alias
+            continue
+        definition = rf"^[ \t]*(?:[A-Za-z_]\w*[ \t*]+)+\**[ \t]*{name}[ \t]*\([^;{{}}]*\)\s*\{{"
+        if re.search(definition, stripped, re.MULTILINE):  # the program's own function of that name
+            continue
+        if not _STDLIB_RE.search(_C_COMMENT_RE.sub(" ", source)):
+            return None
+        library.append(str(stub))
+    return library
+
+
 @dataclass(frozen=True)
 class Candidate:
     problem_id: str
@@ -206,7 +242,7 @@ def _split_gcc_flags(flags: list[str]) -> tuple[list[str], list[str]]:
     return pre, link
 
 
-def _compile_one(path: Path, pre_flags: list[str], link_flags: list[str], timeout: float, work: Path) -> bool:
+def _compile_one(path: Path, pre_flags: list[str], link_flags: list[str], timeout: float, work: Path) -> bool | None:
     out_bin = work / "prog"
     cmd = ["gcc", *pre_flags, str(path), *link_flags, "-o", str(out_bin)]
     try:
@@ -226,7 +262,7 @@ def _compile_one(path: Path, pre_flags: list[str], link_flags: list[str], timeou
                 except ProcessLookupError:
                     pass
                 proc.wait()
-                return False
+                return None  # timed out: not a verdict, so not cached (a busy machine must not drop it for good)
             return proc.returncode == 0
     finally:
         for item in work.iterdir():
@@ -260,6 +296,7 @@ def check_compiles(
         }
 
         to_compile: dict[str, Path] = {}
+        timeouts = 0
         for cand in candidates:
             if cand.sha256 not in cached and cand.sha256 not in to_compile:
                 to_compile[cand.sha256] = cand.path
@@ -271,7 +308,7 @@ def check_compiles(
             for td in temp_dirs:
                 dir_queue.put(Path(td.name))
 
-            def _run(item: tuple[str, Path]) -> tuple[str, bool]:
+            def _run(item: tuple[str, Path]) -> tuple[str, bool | None]:
                 sha, path = item
                 work = dir_queue.get()
                 try:
@@ -284,7 +321,10 @@ def check_compiles(
             try:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
                     for sha, ok in pool.map(_run, to_compile.items()):
-                        cached[sha] = ok
+                        cached[sha] = bool(ok)
+                        if ok is None:
+                            timeouts += 1
+                            continue
                         pending_rows.append((sha, flags_key, int(ok)))
                         if len(pending_rows) >= 500:
                             conn.executemany(
@@ -320,6 +360,7 @@ def check_compiles(
         "compile_cache_hits": unique_total - len(to_compile),
         "compile_executed": len(to_compile),
         "dropped_compile_fail": dropped_compile_fail,
+        "compile_timeouts_not_cached": timeouts,
         "after_compile": len(kept),
     }
     return kept, counts, compiler_version
@@ -370,6 +411,9 @@ def render_spec_yaml(cand: HashedCandidate, config: dict[str, Any]) -> str:
         "lib_entry": bool(config.get("lib_entry", False)),
         "eva_args": [str(arg) for arg in config["eva_args"]],
     }
+    library = callback_library(cand.path.read_text(encoding="utf-8", errors="replace"), config.get("callback_stubs") or {})
+    if library:
+        spec["library"] = library
     return yaml.dump(spec, Dumper=_YAML_DUMPER, sort_keys=False)
 
 
@@ -384,6 +428,7 @@ def write_outputs(
     specs_root.mkdir(parents=True, exist_ok=True)
 
     written_specs: set[Path] = set()
+    with_stubs = 0
     manifest_tmp = out_dir / ".manifest.jsonl.tmp"
     with manifest_tmp.open("w", encoding="utf-8") as manifest:
         for cand in selected:
@@ -399,6 +444,7 @@ def write_outputs(
             spec_path = specs_root / cand.problem_id / f"{cand.submission_id}.yaml"
             written_specs.add(spec_path)
             content = render_spec_yaml(cand, config)
+            with_stubs += "\nlibrary:" in "\n" + content
             if not spec_path.is_file() or spec_path.read_text(encoding="utf-8") != content:
                 spec_path.parent.mkdir(parents=True, exist_ok=True)
                 spec_path.write_text(content, encoding="utf-8")
@@ -412,6 +458,7 @@ def write_outputs(
         if subdir.is_dir() and not any(subdir.iterdir()):
             subdir.rmdir()
 
+    selection["counts"]["with_callback_stubs"] = with_stubs
     selection_tmp = out_dir / ".selection.json.tmp"
     selection_tmp.write_text(json.dumps(selection, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     selection_tmp.replace(out_dir / "selection.json")
@@ -458,7 +505,10 @@ def select_corpus(
             "after_compile": len(hashed),
         }
 
-    unique, dropped_duplicate = collapse_duplicates(compiling)
+    stubs = config.get("callback_stubs") or {}
+    modelled = [c for c in compiling if callback_library(c.path.read_text(encoding="utf-8", errors="replace"), stubs) is not None]
+    dropped_callback = len(compiling) - len(modelled)
+    unique, dropped_duplicate = collapse_duplicates(modelled)
     selected, dropped_problem_cap = sample_per_problem(unique, int(config["per_problem_cap"]), int(config["seed"]))
 
     selected_problems = len({cand.problem_id for cand in selected})
@@ -468,6 +518,7 @@ def select_corpus(
     counts = {
         **meta_counts,
         **compile_counts,
+        "dropped_callback_without_prototype": dropped_callback,
         "dropped_duplicate": dropped_duplicate,
         "after_dedup": len(unique),
         "dropped_problem_cap": dropped_problem_cap,

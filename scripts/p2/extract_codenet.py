@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from fixpoint import cli, frama_c  # noqa: E402
+from fixpoint.spec import FIXPOINT_LIBC  # noqa: E402
 
 
 def load_manifest(path: Path) -> list[dict]:
@@ -63,6 +64,10 @@ def framac_version() -> str:
     return result.stdout.strip()
 
 
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def settings(config_path: Path, version: str) -> dict:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     tools = list(config.get("tools") or (["eva", "wp"] if config.get("wp") else ["eva"]))
@@ -72,6 +77,8 @@ def settings(config_path: Path, version: str) -> dict:
         "tools": tools,
         "timeout": float(config["timeout"]),
         "config_sha256": hashlib.sha256(canonical).hexdigest(),
+        "plugin_sha256": file_sha256(frama_c.plugin()),
+        "libc_models_sha256": {path.name: file_sha256(path) for path in sorted(FIXPOINT_LIBC.glob("*.c"))},
     }
 
 
@@ -116,6 +123,11 @@ def main() -> None:
     out = args.out or args.corpus / "facts"
 
     current = settings(args.config, framac_version())
+    selection = args.corpus / "selection.json"
+    if selection.is_file():  # the specs carry eva_args etc.: they must come from this config
+        made_with = json.loads(selection.read_text(encoding="utf-8"))["config_sha256"]
+        if made_with != current["config_sha256"]:
+            raise SystemExit(f"{selection} was made with another config ({made_with[:12]}); rerun codenet_corpus.py")
     record_settings(out, current)
 
     shard_index, shard_count = args.shard
@@ -143,7 +155,12 @@ def main() -> None:
         }
         for k, future in enumerate(concurrent.futures.as_completed(futures), 1):
             row = futures[future]
-            _, error, elapsed = future.result()
+            try:
+                _, error, elapsed = future.result()
+            except concurrent.futures.process.BrokenProcessPool:
+                # A worker died (e.g. out of memory): the pool is unusable and the rows still pending are not failures.
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise SystemExit(f"a worker process died after {k - 1} rows ({n_failed} failed); rerun to resume")
             seconds += elapsed
             if error is None:
                 n_ok += 1

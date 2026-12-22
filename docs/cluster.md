@@ -260,9 +260,16 @@ uv run python scripts/p2/extract_codenet.py --manifest data/p2/decontam/kept.jso
 ```
 
 `extract_codenet.py` skips programs whose `facts.jsonl` and `summary.json` exist, so a rerun resumes and retries
-failures (`data/p2/codenet/facts/failed.jsonl`, with the reason). `--shard i/N` keeps manifest rows with index
+failures (`data/p2/codenet/facts/failed.jsonl`, with the reason; the log keeps rows a later run fixed, so read it
+together with the presence of `summary.json`). It refuses specs made from another config (`selection.json`) and
+records the hashes of the plugin and of the libc models; if a worker process dies (out of memory) the run
+stops and a rerun resumes. `--shard i/N` keeps manifest rows with index
 i mod N, for a Slurm array (`--shard $SLURM_ARRAY_TASK_ID/$SLURM_ARRAY_TASK_COUNT`) or several machines.
-`facts/extraction.json` records the Frama-C version, tools, timeout and config hash. A run with other settings into
+Programs that use `qsort` or `bsearch` (and do not define them) get analysable models of these functions in their
+spec (`library: [$(FIXPOINT_LIBC)/fixpoint_qsort.c]`, see the files' headers), so Eva analyses the comparators instead
+of reporting them as never called (Frama-C's libc specifies them in ACSL only); `selection.json` counts them under
+`with_callback_stubs`, and drops programs that use them without `<stdlib.h>` (`dropped_callback_without_prototype`:
+the implicit declaration conflicts with the model). `facts/extraction.json` records the Frama-C version, tools, timeout and config hash. A run with other settings into
 the same root stops.
 
 Measured on 2026-12-22 (Frama-C 32.1, Eva only, `-eva-precision 1`; a 40-program pilot, so these are estimates):
