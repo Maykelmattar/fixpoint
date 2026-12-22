@@ -49,6 +49,21 @@ _C_NORMALIZE_RE = re.compile(
 )
 
 
+# Programs that call libc functions with callbacks get an analysable model of them (frama_c/libc), so Eva analyses
+# their comparators; programs that define a function of that name themselves keep their own.
+_CALLBACK_CALL_RE = re.compile(r"\b(qsort|bsearch)\s*\(")
+_CALLBACK_DEF_RE = re.compile(r"\b(qsort|bsearch)\s*\([^;{]*\)\s*\{")
+
+
+_C_LITERAL_RE = re.compile(r'"(?:\\[\s\S]|[^"\\])*"' + r"|'(?:\\[\s\S]|[^'\\])*'")
+
+
+def needs_callback_stubs(source: str) -> bool:
+    # Comments and literals removed: a commented-out call or "qsort(" in a string does not count.
+    stripped = _C_LITERAL_RE.sub('""', normalize_c(source))
+    return bool(_CALLBACK_CALL_RE.search(stripped)) and not _CALLBACK_DEF_RE.search(stripped)
+
+
 @dataclass(frozen=True)
 class Candidate:
     problem_id: str
@@ -370,6 +385,9 @@ def render_spec_yaml(cand: HashedCandidate, config: dict[str, Any]) -> str:
         "lib_entry": bool(config.get("lib_entry", False)),
         "eva_args": [str(arg) for arg in config["eva_args"]],
     }
+    stubs = config.get("callback_stubs")
+    if stubs and needs_callback_stubs(cand.path.read_text(encoding="utf-8", errors="replace")):
+        spec["library"] = [str(stubs)]
     return yaml.dump(spec, Dumper=_YAML_DUMPER, sort_keys=False)
 
 
@@ -384,6 +402,7 @@ def write_outputs(
     specs_root.mkdir(parents=True, exist_ok=True)
 
     written_specs: set[Path] = set()
+    with_stubs = 0
     manifest_tmp = out_dir / ".manifest.jsonl.tmp"
     with manifest_tmp.open("w", encoding="utf-8") as manifest:
         for cand in selected:
@@ -399,6 +418,7 @@ def write_outputs(
             spec_path = specs_root / cand.problem_id / f"{cand.submission_id}.yaml"
             written_specs.add(spec_path)
             content = render_spec_yaml(cand, config)
+            with_stubs += "\nlibrary:" in "\n" + content
             if not spec_path.is_file() or spec_path.read_text(encoding="utf-8") != content:
                 spec_path.parent.mkdir(parents=True, exist_ok=True)
                 spec_path.write_text(content, encoding="utf-8")
@@ -412,6 +432,7 @@ def write_outputs(
         if subdir.is_dir() and not any(subdir.iterdir()):
             subdir.rmdir()
 
+    selection["counts"]["with_callback_stubs"] = with_stubs
     selection_tmp = out_dir / ".selection.json.tmp"
     selection_tmp.write_text(json.dumps(selection, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     selection_tmp.replace(out_dir / "selection.json")

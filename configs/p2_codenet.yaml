@@ -20,6 +20,9 @@ cpp_args: []
 eva_args:
   - -eva-precision
   - "1"
+# Analysable qsort/bsearch models, added to the spec of each program that calls them (and does not define them):
+# Frama-C's libc specifies them in ACSL only, so Eva would never analyse the comparators (found by the E1 check).
+callback_stubs: $(FIXPOINT_LIBC)/fixpoint_callbacks.c
 
 # Analyzer execution settings (scripts/p2/extract_codenet.sh)
 tools:
