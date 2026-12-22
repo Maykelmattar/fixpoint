@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import random
+import shutil
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -33,10 +34,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+import yaml  # noqa: E402
+
 from fixpoint import tasks as taskgen  # noqa: E402
 
 CHUNK = 1000
-DEFINITE_UB = "Invalid or unreachable"
+
+
+def invalid(status: str) -> bool:
+    """Frama-C statuses where a property fails on every execution that reaches it (Eva then cuts those paths)."""
+    return status.lower().startswith("invalid") or status == "Inconsistent"
 
 
 def program_facts(facts_root: Path, row: dict) -> Path:
@@ -44,22 +51,64 @@ def program_facts(facts_root: Path, row: dict) -> Path:
 
 
 def quality(facts: list[dict], max_dead_ratio: float) -> tuple[str, dict]:
-    """("ok" or the reason to drop the program, measurements)."""
+    """("ok" or the reason to drop the program, measurements).
+
+    Eva cuts every path on which a property fails. Its "never executes" answers then contradict real runs whenever the
+    failure is benign in practice (an uninitialized read, a one-past-the-end access on the last iteration, a function
+    falling off its end): such programs are dropped. A property that fails on every such path is "invalid"; one that
+    fails only on some (the last loop iteration) stays "unknown", but if no execution gets past it the Nonterm plugin
+    reports the statement, and accepted CodeNet programs terminate."""
     statements = [f for f in facts if f["kind"] == "statement"]
     dead = sum(not f["reachable"] for f in statements)
     ratio = dead / len(statements) if statements else 0.0
-    ub = sorted({f["line"] for f in facts if f["kind"] == "property" and f["status"] == DEFINITE_UB})
-    info = {"statements": len(statements), "dead_ratio": round(ratio, 4), "definite_ub_lines": ub}
+    bad = sorted({f["line"] for f in facts if f["kind"] == "property" and invalid(f["status"])})
+    nonterm = sorted({f["line"] for f in facts if f["kind"] == "nonterm"})
+    info = {"statements": len(statements), "dead_ratio": round(ratio, 4), "invalid_lines": bad, "nonterm_lines": nonterm}
     if not statements:
         return "no_statements", info
-    if ub:
-        return "definite_ub", info
+    if bad:
+        return "invalid_property", info
+    if nonterm:
+        return "nonterm", info
     if ratio > max_dead_ratio:
         return "dead_ratio", info
     return "ok", info
 
 
-def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: dict) -> tuple[list[dict], list[dict]]:
+def clean(generated: list[dict], facts: list[dict]) -> list[dict]:
+    """Fix two quirks of `fixpoint.tasks` (left unchanged there: it also generated the frozen tasks/eval.jsonl).
+
+    - reachability answers come from the first statement on the line: answer "yes" if any statement on it is reachable;
+    - the same question can come from several facts (one check text for two arrays) with different answers: drop
+      such questions, keep one copy of the others."""
+    reachable = {}
+    for f in facts:
+        if f["kind"] == "statement":
+            key = (f["function"], f["line"])
+            reachable[key] = reachable.get(key, False) or f["reachable"]
+    answers: dict[tuple, set[str]] = {}
+    for item in generated:
+        if item["family"] == "reachability":
+            item["answer"] = reachable[(item["function"], item["line"])]
+            item["certain"] = not item["answer"]
+        answers.setdefault((item["family"], item["prompt"]), set()).add(json.dumps(item["answer"]))
+    kept, seen = [], set()
+    for item in generated:
+        key = (item["family"], item["prompt"])
+        if len(answers[key]) == 1 and key not in seen:
+            seen.add(key)
+            kept.append(item)
+    return kept
+
+
+def portable(path: str) -> str:
+    """Source path relative to the CodeNet root, so the tasks carry no machine-specific paths."""
+    marker = "/Project_CodeNet/"
+    return path.split(marker, 1)[1] if marker in path else path
+
+
+def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: dict,
+                flagged: frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
     """Quality-check and generate the candidate tasks of one chunk of programs.
 
     Writes the candidates to <work>/candidates-NNNNN.jsonl and returns (program records, light task records)."""
@@ -74,12 +123,16 @@ def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: 
                 continue
             facts = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             status, info = quality(facts, args["max_dead_ratio"]) if facts else ("no_facts", {})
+            if status == "ok" and f"{row['problem_id']}/{row['submission_id']}" in flagged:
+                status = "e1_flagged"  # a run on the sample input contradicted Eva (E1 violation or possible UB)
             record.update(status=status, **info)
             if status == "ok":
-                generated = taskgen.generate([path], args["max_per_family"], args["max_lines"], args["seed"])
+                generated = clean(taskgen.generate([path], args["max_per_family"], args["max_lines"], args["seed"]),
+                                  facts)
                 record["tasks"] = len(generated)
                 for item in generated:
                     del item["id"]
+                    item["file"] = portable(item["file"])
                     light.append({"family": item["family"], "format": item["format"], "answer": item["answer"],
                                   "certain": item["certain"], "target": item["target"], "fact": item["fact"],
                                   "ref": (chunk, len(light))})
@@ -125,7 +178,7 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
     for family in sorted(certain):
         n = sum(certain[family].values())
         classes = kept.get(family, {})
-        majority = max(classes.values()) / n if classes and n else None
+        majority = max(classes.values()) / n if classes and n else None  # always-majority baseline
         nat = natural.get(family, {})
         nat_n = sum(nat.values())
         families[family] = {
@@ -133,10 +186,9 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
             "tasks": n,
             "certain_share": round(certain[family][True] / n, 4),
             "answers": dict(sorted(classes.items())) if formats[family] in ("yes_no", "pair") else None,
-            "majority_baseline": round(majority, 4) if majority is not None and formats[family] in ("yes_no", "pair")
-            else None,
-            "natural_majority_share": round(max(nat.values()) / nat_n, 4) if nat and formats[family] in ("yes_no", "pair")
-            else None,
+            "majority_baseline": round(majority, 4) if majority is not None else None,
+            "majority_answer": max(classes, key=classes.get) if classes else None,
+            "natural_majority_share": round(max(nat.values()) / nat_n, 4) if nat else None,
             "natural_tasks": nat_n,
         }
     card = {"build": build, "programs": dict(statuses), "programs_used": statuses["ok"],
@@ -149,7 +201,7 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
           f"- tasks: {len(kept_light):,} (at most {build['max_per_family']} per program and family; yes/no and pair "
           f"families balanced to at most {build['balance']:.0%} per answer)",
           f"- analyzer: {(build.get('extraction') or {}).get('frama_c_version', '?')}, Eva only, "
-          f"{' '.join(build.get('eva_args', []))}", ""]
+          f"{' '.join(build.get('eva_args') or ['(unknown: config changed since extraction)'])}", ""]
     if build["balance"]:
         md += ["| family | format | tasks | certain | answers (kept) | majority baseline | natural majority |",
                "|---|---|---|---|---|---|---|"]
@@ -185,14 +237,19 @@ def main() -> None:
     for stale in args.out.glob("tasks-*.jsonl"):
         stale.unlink()
     work = args.out / ".work"
-    work.mkdir(exist_ok=True)
+    shutil.rmtree(work, ignore_errors=True)  # leftovers of a crashed run
+    work.mkdir()
+    flagged = frozenset()
+    if args.soundness:
+        summary = json.loads(args.soundness.read_text())
+        flagged = frozenset(v["program"] for v in summary.get("violations", []) + summary.get("possible_ub", []))
     settings = {"max_per_family": args.max_per_family, "max_lines": args.max_lines,
                 "max_dead_ratio": args.max_dead_ratio, "seed": args.seed}
 
     chunks = [rows[i:i + CHUNK] for i in range(0, len(rows), CHUNK)]
     programs, light = [], []
     with concurrent.futures.ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(build_chunk, c, chunk, str(args.facts_root), str(work), settings)
+        futures = [pool.submit(build_chunk, c, chunk, str(args.facts_root), str(work), settings, flagged)
                    for c, chunk in enumerate(chunks)]
         for c, future in enumerate(futures):  # in chunk order: deterministic
             chunk_programs, chunk_light = future.result()
@@ -217,11 +274,16 @@ def main() -> None:
 
     extraction = args.facts_root / "extraction.json"
     config = ROOT / "configs/p2_codenet.yaml"
-    import yaml
+    raw = yaml.safe_load(config.read_text())
+    config_sha = hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    made_with = (json.loads(extraction.read_text()) if extraction.is_file() else {}).get("config_sha256")
+    if made_with != config_sha:
+        print(f"warning: facts were extracted with config {made_with}, not {config}; eva_args not recorded",
+              file=sys.stderr)
     build = {**settings, "balance": args.balance, "manifest": str(args.manifest),
              "manifest_sha256": file_sha256(args.manifest), "facts_root": str(args.facts_root),
              "extraction": json.loads(extraction.read_text()) if extraction.is_file() else None,
-             "eva_args": [str(a) for a in yaml.safe_load(config.read_text())["eva_args"]]}
+             "eva_args": [str(a) for a in raw["eva_args"]] if made_with == config_sha else None}
     extras = {}
     if args.decontam and (args.decontam / "removed.jsonl").is_file():
         removed = [json.loads(line) for line in (args.decontam / "removed.jsonl").read_text().splitlines()]

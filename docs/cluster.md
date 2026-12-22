@@ -287,9 +287,11 @@ uv run python scripts/p2/build_tasks.py --manifest data/p2/decontam/kept.jsonl -
     --out data/p2/tasks --decontam data/p2/decontam --soundness data/p2/soundness/soundness.json --jobs 16
 ```
 
-`build_tasks.py` drops programs where Eva proved undefined behaviour on a reached statement (status "Invalid or
-unreachable": Eva cuts every path through it, so its "never executes" answers contradict real runs) and programs
-with more than half their statements dead (`--max-dead-ratio`), generates tasks with `fixpoint.tasks` (the format of
+`build_tasks.py` drops programs where Eva cuts paths that real runs take (its "never executes" answers would then
+be wrong): a property invalid on a reached statement (an uninitialized read, a function falling off its end), a
+statement no execution gets past (Nonterm; accepted programs terminate), a run of E1 that contradicted Eva
+(`--soundness`), or more than half the statements dead (`--max-dead-ratio`). It answers reachability from all the
+statements of a line and drops questions asked twice with different answers. It generates tasks with `fixpoint.tasks` (the format of
 `tasks/eval.jsonl`, at most `--max-per-family` per program and family), balances yes/no and pair families over the
 whole corpus (`--balance 0.6`; natural rates in `balance.json`) and writes `tasks-NNNNN.jsonl` shards (shuffled
 within each shard), `programs.jsonl` (why each program was or was not used) and `data_card.{md,json}`.

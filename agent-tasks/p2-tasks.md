@@ -18,8 +18,10 @@ ratio), and write a data card (counts per family, balance, certainty, decontamin
 
 # Work
 scripts/p2/build_tasks.py, streaming (14 GB machine): parallel per-chunk quality check and generation with
-`fixpoint.tasks.generate`, global `tasks.balance` on light records, sharded output. Also drops programs with a
-definite-UB Eva alarm (status "Invalid or unreachable"), whose dead-code claims contradict real runs.
+`fixpoint.tasks.generate`, global `tasks.balance` on light records, sharded output. Also drops programs where Eva
+cuts paths that real runs take (invalid property, Nonterm statement, E1 flag), whose "never executes" answers would
+contradict real runs; fixes reachability answers on lines with several statements and drops questions generated
+twice with different answers (both quirks of tasks.py, left unchanged there because it made tasks/eval.jsonl).
 
 # Acceptance
 - tests: the build yields exactly the tasks of `fixpoint tasks --balance 0.6` on the same programs; each drop reason.
