@@ -55,7 +55,8 @@ _C_NORMALIZE_RE = re.compile(
 # conflicts with the model, and without the model its callbacks would be wrongly reported dead: such programs are
 # dropped (`dropped_callback_without_prototype`).
 _C_STRIP_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
-_STDLIB_RE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<stdlib\.h>", re.MULTILINE)
+_C_COMMENT_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
+_STDLIB_RE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*(?:<stdlib\.h>|\"stdlib\.h\")", re.MULTILINE)
 
 
 def strip_c(source: str) -> str:
@@ -78,7 +79,7 @@ def callback_library(source: str, stubs: dict[str, str]) -> list[str] | None:
         definition = rf"^[ \t]*(?:[A-Za-z_]\w*[ \t*]+)+\**[ \t]*{name}[ \t]*\([^;{{}}]*\)\s*\{{"
         if re.search(definition, stripped, re.MULTILINE):  # the program's own function of that name
             continue
-        if not _STDLIB_RE.search(stripped):
+        if not _STDLIB_RE.search(_C_COMMENT_RE.sub(" ", source)):
             return None
         library.append(str(stub))
     return library

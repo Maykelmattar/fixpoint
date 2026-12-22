@@ -79,6 +79,8 @@ def test_which_programs_get_stubs():
     # Without <stdlib.h> qsort is implicitly `int qsort()`, which conflicts with the model: dropped.
     assert lib("#include <stdio.h>\nint main(void) { int a[2]; qsort(a, 2, 4, 0); }", STUBS) is None
     assert lib("#include <stdio.h>\nint main(void) { return 0; }", STUBS) == []
+    assert lib('#include "stdlib.h"\nint main(void) { int a[2]; qsort(a, 2, 4, 0); }', STUBS) == [STUBS["qsort"]]
+    assert lib("//#include <stdlib.h>\nint main(void) { int a[2]; qsort(a, 2, 4, 0); }", STUBS) is None
 
 
 def test_spec_library_is_analysed_but_not_a_source(tmp_path):
