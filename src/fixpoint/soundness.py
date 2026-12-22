@@ -22,13 +22,21 @@ Observations not compared are counted, never as passes, with these reasons:
     non_finite             nan or inf
     unparsed_fact          Eva's value has a shape fixpoint.values does not parse
 Integers (and plain char, read as signed on x86_64) must lie in Eva's set or interval (with its congruence);
-floats in Eva's float interval (relative tolerance 1e-6 for float, 1e-12 for double, for printed rounding);
+floats in Eva's float interval (relative tolerance 1e-6 for float, 1e-11 for double: Eva prints 12 significant
+digits, so a printed bound can be off by 5e-12 relative);
 pointers are compared as addresses: NULL must be possible when observed and a non-NULL target when a non-NULL
 address is observed, or the address must lie in an integer-shaped value.
 
 Reachability. A line that executes must not be dead: it is a violation when every statement fact on the line
 says unreachable, or when the line has no statement facts and every property on it has status dead.
 A function that executes must not have `called: false`.
+
+Undefined behavior. Eva's facts cover the executions without undefined behavior: after an alarm it keeps only
+the states where the alarm did not happen. A run can still print the right output after reading an uninitialized
+local or overflowing an int. The first undefined behavior of a run happens at a statement Eva still covers, so it
+carries an Eva alarm that is neither valid nor dead. Hence a violation at a step before any line with such an
+alarm has run is a real one; later violations go to `possible_ub` with the first alarm's step and line, are
+reported apart, and do not fail the check.
 
 Precision. For each compared (statement, variable) fact on lines with one real statement: Eva width / observed width over the run, where width
 is max - min + 1 for integers and max - min for floats (a single observed value or singleton Eva value counts
@@ -55,7 +63,7 @@ from fixpoint import tracer
 PSEUDO_KINDS = {"loop", "jump", "block"}
 INT_WORDS = {"char", "short", "int", "long", "signed", "unsigned", "_Bool", "bool", "enum", "size_t", "ssize_t",
              "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "ptrdiff_t"}
-FLOAT_TYPES = {"float": 1e-6, "double": 1e-12, "long double": 1e-12}
+FLOAT_TYPES = {"float": 1e-6, "double": 1e-11, "long double": 1e-11}
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 RENAMED = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*?)_(\d+)$")
 
@@ -71,6 +79,7 @@ class Facts:
     complete_lines: set[int] = field(default_factory=set)
     uncalled: set[str] = field(default_factory=set)
     renamed: dict[str, set[str]] = field(default_factory=dict)  # function -> base names CIL renamed
+    alarm_lines: set[int] = field(default_factory=set)  # lines with an Eva property neither valid nor dead
     alarms: int = 0
 
 
@@ -127,8 +136,10 @@ def load_facts(path: Path, source: Path) -> Facts:
             facts.uncalled.add(function)
         elif kind == "property" and line_no is not None:
             facts.line_properties.setdefault(line_no, []).append(fact.get("status", ""))
-            if fact.get("tool") == "eva" and fact.get("status") not in ("valid", "dead", "assumed"):
-                facts.alarms += 1
+            if fact.get("tool") == "eva" and fact.get("status") not in ("valid", "dead"):
+                facts.alarm_lines.add(line_no)
+                if fact.get("status") != "assumed":
+                    facts.alarms += 1
     facts.real_statements = {key: sorted(sids) for key, sids in statements.items()}
     return facts
 
@@ -167,6 +178,8 @@ def contains(parsed: dict, kind: str, c_type: str, observed: float | int) -> boo
     if shape == "top":
         return True
     if kind == "pointer" and shape == "pointer":
+        if any("garbled" in t or (t.startswith("NULL") and "+" in t) for t in parsed["targets"]):
+            return None  # absolute addresses (NULL + offset) and garbled mixes: not compared
         if observed == 0:
             return parsed["may_be_null"]
         return any(not target.startswith("NULL") for target in parsed["targets"])
@@ -182,9 +195,9 @@ def contains(parsed: dict, kind: str, c_type: str, observed: float | int) -> boo
             return (int(observed) - parsed["remainder"]) % parsed["modulus"] == 0
         return True
     if shape == "float" and kind == "float":
-        tol = FLOAT_TYPES.get(c_type.replace("const ", "").strip(), 1e-12)
+        tol = FLOAT_TYPES.get(c_type.replace("const ", "").strip(), 1e-11)
         low, high = parsed["min"], parsed["max"]
-        return low - tol * max(1.0, abs(low)) <= observed <= high + tol * max(1.0, abs(high))
+        return low - tol * abs(low) <= observed <= high + tol * abs(high)
     return None
 
 
@@ -208,6 +221,7 @@ class Result:
     not_comparable: dict[str, int] = field(default_factory=dict)
     precision: list[dict] = field(default_factory=list)
     alarms: int = 0
+    possible_ub: list[dict] = field(default_factory=list)
     error: str = ""
 
 
@@ -217,12 +231,20 @@ def check_trace(trace: tracer.Trace, facts: Facts) -> Result:
     observed: dict[tuple[int, str], list[float]] = defaultdict(list)
     reported: set[tuple] = set()
 
+    first_alarm_step: int | None = None
+
     def report(key: tuple, violation: dict) -> None:  # once per site (and observed value), first step kept
         if key not in reported:
             reported.add(key)
-            result.violations.append(violation)
+            if first_alarm_step is None:
+                result.violations.append(violation)
+            else:  # the run may have had undefined behavior before this step, which Eva assumes away
+                result.possible_ub.append({**violation, "first_alarm_step": first_alarm_step,
+                                           "first_alarm_line": trace.lines[first_alarm_step]})
 
     for step, (line, function, values) in enumerate(zip(trace.lines, trace.functions, trace.values)):
+        if step and first_alarm_step is None and trace.lines[step - 1] in facts.alarm_lines:
+            first_alarm_step = step - 1
         reach = facts.line_reachable.get(line)
         properties = facts.line_properties.get(line, [])
         if (reach and not any(reach)) or (not reach and properties and all(s == "dead" for s in properties)):
@@ -288,7 +310,9 @@ def check_trace(trace: tracer.Trace, facts: Facts) -> Result:
         span = max(numbers) - min(numbers)
         obs_width = span + 1 if kind == "int" else span
         entry = {"kind": kind, "singleton": bool(fact.get("singleton")), "unbounded": eva_width is None}
-        if eva_width is not None:
+        if obs_width == 0 and eva_width != 0:
+            entry["point_observation"] = True  # one observed float vs an interval: no finite ratio
+        elif eva_width is not None:
             entry["ratio"] = (eva_width / obs_width) if obs_width > 0 else (1.0 if eva_width == 0 else math.inf)
         result.precision.append(entry)
     result.not_comparable = dict(skipped)
@@ -309,11 +333,12 @@ def summarize(results: dict[str, dict]) -> dict:
     status = Counter(r["status"] for r in results.values())
     executed = {k: r for k, r in results.items() if r["status"] in ("traced_ok", "truncated")}
     not_comparable: Counter[str] = Counter()
-    violations = []
+    violations, possible_ub = [], []
     per_kind: dict[str, list[dict]] = defaultdict(list)
     for key, r in executed.items():
         not_comparable.update(r["not_comparable"])
         violations += [{"program": key, "alarms": r["alarms"], **v} for v in r["violations"]]
+        possible_ub += [{"program": key, **v} for v in r.get("possible_ub", [])]
         for entry in r["precision"]:
             per_kind[entry["kind"]].append(entry)
 
@@ -326,6 +351,7 @@ def summarize(results: dict[str, dict]) -> dict:
             "singleton_share": sum(e["singleton"] for e in entries) / len(entries),
             "unbounded_share": sum(e["unbounded"] for e in entries) / len(entries),
             "median_ratio": finite[len(finite) // 2] if finite else None,
+            "point_observation_share": sum(1 for e in entries if e.get("point_observation")) / len(entries),
             "exact_share": sum(1 for x in finite if x == 1.0) / len(entries),
         }
     return {
@@ -337,6 +363,7 @@ def summarize(results: dict[str, dict]) -> dict:
         "values_passed": sum(r["passed"] for r in executed.values()),
         "not_comparable": dict(not_comparable),
         "violations": violations,
+        "possible_ub": possible_ub,
         "precision": precision,
     }
 

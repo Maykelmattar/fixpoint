@@ -147,7 +147,44 @@ def test_script_resumes_and_fails_on_violation(tmp_path):
     first = subprocess.run(cmd, capture_output=True, text=True)
     assert first.returncode != 0 and "1 violation" in first.stderr
     summary = json.loads((tmp_path / "out/soundness.json").read_text())
-    assert summary["programs_executed"] == 1 and summary["skipped_rows"] == {"no_facts": 1, "no_input": 0}
+    assert summary["programs_executed"] == 1 and summary["skipped_rows"] == {"no_facts": 1, "no_input": 0, "no_output": 0}
     assert summary["violations"][0]["program"] == "p00001/s1"
     again = subprocess.run(cmd, capture_output=True, text=True)
     assert "0 to check" in again.stdout
+    # re-extracted facts (now correct) are rechecked instead of reusing the stale result
+    (facts_dir / "facts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in facts()))
+    third = subprocess.run(cmd, capture_output=True, text=True)
+    assert third.returncode == 0 and "1 to check" in third.stdout
+
+
+def alarm(line, status="unknown"):
+    return {"tool": "eva", "kind": "property", "function": "main", "file": str(SUM), "line": line,
+            "property_kind": "signed_overflow", "status": status, "property": "-2147483648 <= s + n"}
+
+
+@needs_tools
+def test_violation_after_an_alarm_is_possible_ub(tmp_path):
+    # An unknown alarm on line 7 runs before line 12: a run with undefined behavior there could break any later
+    # fact, so the out-of-range n at line 12 is reported apart and does not fail the check.
+    result = run(tmp_path, [*facts(n_at_12="[10..20]"), alarm(7)])
+    assert result.violations == []
+    assert [(v["type"], v["line"], v["first_alarm_line"]) for v in result.possible_ub] == [
+        ("value_out_of_range", 12, 7)]
+    # An alarm on line 12 itself acts during that step, after the snapshot: still a real violation.
+    result = run(tmp_path, [*facts(n_at_12="[10..20]"), alarm(12)])
+    assert [(v["type"], v["line"]) for v in result.violations] == [("value_out_of_range", 12)]
+    # Valid and dead properties are not alarms.
+    result = run(tmp_path, [*facts(n_at_12="[10..20]"), alarm(7, "valid"), alarm(9, "dead")])
+    assert len(result.violations) == 1 and result.possible_ub == []
+
+
+def test_float_tolerance_matches_eva_printing():
+    # Eva prints 12 significant digits: 7/3 computed in double is 2.333333333333333
+    assert soundness.contains(parse_value("{2.33333333333}"), "float", "double", 7.0 / 3.0) is True
+    assert soundness.contains(parse_value("{2.33333333333}"), "float", "double", 2.3333334) is False
+    assert soundness.contains(parse_value("{0.}"), "float", "float", 5e-7) is False  # relative, not absolute
+
+
+def test_pointer_absolute_addresses_not_compared():
+    assert soundness.contains(parse_value("{{ NULL + {4} }}"), "pointer", "int *", 4) is None
+    assert soundness.contains(parse_value("{{ garbled mix of &{x} }}"), "pointer", "int *", 0) is None
