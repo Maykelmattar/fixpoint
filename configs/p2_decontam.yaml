@@ -1,0 +1,49 @@
+# Phase 2 decontamination configuration (docs/PLAN.md, "Decontamination (before any training)").
+#
+# Parameter justifications:
+#
+# 1. C/C++ token normalization (implemented in src/fixpoint/decontam.py):
+#    - Strips line splices, // and /* ... */ comments, and all whitespace.
+#    - Replaces identifiers with ID and literals with STR / CHAR / NUM.
+#    - Preserves C/C++ keywords, preprocessor directives, and operators/punctuators.
+#    This makes near-duplicate detection invariant to Type-1 (formatting/comment) and
+#    Type-2 (identifier/literal renaming) clones, matching the C tokenization strategy in
+#    Project CodeNet ($CODENET/derived/duplicates/C/Project_CodeNet-C-tokenize.conf and .sh;
+#    Puri et al., NeurIPS Datasets & Benchmarks 2021) and SourcererCC / DejaVu
+#    (Lopes et al., OOPSLA 2017).
+#
+# 2. Shingle length (shingle_k: 5):
+#    5-token shingles follow The Stack / StarCoder (Kocetkov et al., TMLR 2023) and standard
+#    token-based clone detection. On normalized C tokens, k=5 is long enough to avoid false
+#    matches on common short idioms (e.g. `for ( ID = NUM ;`) while remaining sensitive to
+#    Type-3 edits (inserted, deleted, or modified statements).
+#
+# 3. Exact Jaccard threshold (jaccard_threshold: 0.80):
+#    Matches Project CodeNet's near-duplicate threshold (0.80 multiset Jaccard; 0.90 set
+#    Jaccard in derived/duplicates), Allamanis (Onward! 2019), DejaVu (Lopes et al., 2017),
+#    and The Stack (0.80). On normalized tokens, Type-1 and Type-2 clones score 1.0, and
+#    Type-3 near-duplicates with localized edits exceed 0.80 without flagging unrelated C
+#    programs that share only boilerplate control flow.
+#
+# 4. MinHash + banded LSH (num_perm: 144, lsh_bands: 24, lsh_rows: 6):
+#    By Broder (1997) and Leskovec, Rajaraman & Ullman (MMDS Ch. 3), the probability that a
+#    pair with true Jaccard similarity s becomes an LSH candidate is 1 - (1 - s^r)^b.
+#    With b = 24 bands of r = 6 rows (b * r = 144 permutations):
+#      s = 0.80 -> 99.93% candidate recall (S-curve inflection (1/24)^(1/6) = 0.589)
+#      s = 0.75 -> 99.26% candidate recall
+#      s = 0.30 ->  1.73% false-candidate rate
+#      s = 0.20 ->  0.15% false-candidate rate
+#    Every LSH candidate pair is verified by exact Jaccard on full 64-bit shingle sets,
+#    giving zero false positives and >99.9% recall at and above jaccard_threshold.
+#
+# 5. Minimum token length (min_tokens: 5):
+#    Files with fewer than 5 normalized tokens (empty or trivial stubs) are skipped from
+#    near-duplicate matching to avoid spurious collisions on degenerate inputs.
+
+shingle_k: 5
+jaccard_threshold: 0.8
+num_perm: 144
+lsh_bands: 24
+lsh_rows: 6
+min_tokens: 5
+seed: 42

@@ -1,0 +1,405 @@
+# Phase 2 project-level exclusions (docs/PLAN.md, "Decontamination (before any training)").
+#
+# Every project appearing in an evaluation set is excluded from training corpora before
+# extraction or training. Matching checks manifest `project` / `repo` fields and
+# the top-level directory of the item path relative to --source-root (case-insensitive; versioned names such as
+# ffmpeg-6.1 match). Deeper segments are ignored: src/, net/, kernel/ are generic directory names.
+#
+# Note on large multi-project benchmarks:
+# - ReVeal (Chakraborty et al., IEEE TSE 2021) mines Chromium and Debian Security Tracker
+#   packages (Debian Linux kernel and C/C++ packages). Because the TRACED CSV release omits
+#   per-row Debian package names, we exclude Chromium, Debian/Linux kernel, and widely
+#   represented Debian C security-tracker packages below, and rely on MinHash near-duplicate
+#   filtering against all ReVeal functions for full coverage.
+# - PrimeVul (Ding et al., ICSE 2025, arXiv:2403.18624) consolidates BigVul, CrossVul,
+#   CVEfixes, and DiverseVul across ~755 C/C++ repositories. Major repositories are listed
+#   explicitly below, AND scripts/p2/decontaminate.py dynamically imports every `project`
+#   value present in the loaded primevul_*.jsonl files at runtime.
+
+projects:
+  # Held-out static-facts evaluation projects (scripts/make_tasks.sh EVAL_PROJECTS, tasks/eval.jsonl)
+  - name: "2048"
+    aliases: ["2048.c"]
+    eval_sets: [static_facts]
+    source: "Fixpoint tasks/eval.jsonl and scripts/make_tasks.sh (default EVAL_PROJECTS)"
+  - name: semver
+    aliases: ["semver.c"]
+    eval_sets: [static_facts]
+    source: "Fixpoint tasks/eval.jsonl and targets/oscs/semver__semver.yaml"
+  - name: khash
+    aliases: ["klib"]
+    eval_sets: [static_facts]
+    source: "Fixpoint tasks/eval.jsonl and targets/oscs/khash__khash.yaml"
+
+  # Devign (Zhou et al., NeurIPS 2019; CodeXGLUE defect detection)
+  - name: ffmpeg
+    aliases: ["FFmpeg"]
+    eval_sets: [devign, d2a, primevul]
+    source: "Devign (Zhou et al., NeurIPS 2019 / CodeXGLUE), D2A (Zheng et al., ICSE-SEIP 2021), PrimeVul"
+  - name: qemu
+    aliases: ["QEMU"]
+    eval_sets: [devign, primevul]
+    source: "Devign (Zhou et al., NeurIPS 2019 / CodeXGLUE), PrimeVul"
+
+  # ReVeal (Chakraborty et al., IEEE TSE 2021: Chromium + Debian Security Tracker)
+  - name: chromium
+    aliases: ["chrome", "chromium-browser", "google-chrome"]
+    eval_sets: [reveal, primevul]
+    source: "ReVeal (Chakraborty et al., IEEE TSE 2021), PrimeVul (BigVul/DiverseVul)"
+  - name: debian
+    aliases: ["debian-linux", "debian-kernel"]
+    eval_sets: [reveal]
+    source: "ReVeal (Chakraborty et al., IEEE TSE 2021: Debian Security Tracker corpus)"
+  - name: linux
+    aliases: ["linux-kernel", "torvalds-linux", "kernel"]
+    eval_sets: [reveal, primevul]
+    source: "ReVeal (Debian Linux kernel), Devign paper, PrimeVul (BigVul/CVEfixes/DiverseVul)"
+
+  # D2A (Zheng et al., ICSE-SEIP 2021: 6 C/C++ projects)
+  - name: openssl
+    aliases: []
+    eval_sets: [d2a, reveal, primevul]
+    source: "D2A (Zheng et al., ICSE-SEIP 2021), Debian/ReVeal, PrimeVul"
+  - name: libav
+    aliases: []
+    eval_sets: [d2a, reveal, primevul]
+    source: "D2A (Zheng et al., ICSE-SEIP 2021), Debian/ReVeal, PrimeVul"
+  - name: nginx
+    aliases: []
+    eval_sets: [d2a, reveal, primevul]
+    source: "D2A (Zheng et al., ICSE-SEIP 2021), Debian/ReVeal, PrimeVul"
+  - name: httpd
+    aliases: ["apache", "apache2", "apache-httpd"]
+    eval_sets: [d2a, reveal, primevul]
+    source: "D2A (Zheng et al., ICSE-SEIP 2021: Apache HTTP Server), Debian/ReVeal, PrimeVul"
+  - name: libtiff
+    aliases: ["tiff"]
+    eval_sets: [d2a, reveal, primevul]
+    source: "D2A (Zheng et al., ICSE-SEIP 2021), Debian/ReVeal, PrimeVul"
+
+  # Major Debian security-tracker (ReVeal) and PrimeVul (BigVul/CrossVul/CVEfixes/DiverseVul)
+  # C/C++ projects. Additional PrimeVul project names are loaded directly from primevul_*.jsonl.
+  - name: wireshark
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Devign paper, Debian Security Tracker"
+  - name: imagemagick
+    aliases: ["ImageMagick", "graphicsmagick"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: php-src
+    aliases: ["php"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: gpac
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: radare2
+    aliases: []
+    eval_sets: [primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul)"
+  - name: binutils-gdb
+    aliases: ["binutils", "gdb"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: glibc
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: tcpdump
+    aliases: ["libpcap"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: curl
+    aliases: ["libcurl"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libxml2
+    aliases: ["libxslt"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: sqlite
+    aliases: ["sqlite3"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: zlib
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libpng
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libjpeg-turbo
+    aliases: ["libjpeg"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: freetype
+    aliases: ["freetype2"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: poppler
+    aliases: ["xpdf"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: ghostscript
+    aliases: ["ghostpdl"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: mupdf
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: openjpeg
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: vlc
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: gstreamer
+    aliases: ["gst-plugins-base", "gst-plugins-good", "gst-plugins-bad", "gst-plugins-ugly"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: krb5
+    aliases: ["mit-krb5", "heimdal"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: openssh
+    aliases: ["openssh-portable"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: gnutls
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: mbedtls
+    aliases: ["polarssl"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: wolfssl
+    aliases: []
+    eval_sets: [primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul)"
+  - name: squid
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: bind9
+    aliases: ["bind"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: dnsmasq
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: sudo
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: systemd
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: dbus
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: busybox
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: cpython
+    aliases: ["python3"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: redis
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: postgresql
+    aliases: ["postgres"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: mysql-server
+    aliases: ["mariadb"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: gecko-dev
+    aliases: ["firefox", "mozilla", "spidermonkey", "nss", "nspr"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: webkit
+    aliases: ["webkitgtk"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: llvm-project
+    aliases: ["llvm", "clang"]
+    eval_sets: [primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul)"
+  - name: vim
+    aliases: ["neovim"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: samba
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libvirt
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: xen
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: openvpn
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: strongswan
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: openvswitch
+    aliases: ["ovs"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: frr
+    aliases: ["quagga"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: exiv2
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: jasper
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libarchive
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: expat
+    aliases: ["libexpat"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: c-ares
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: nghttp2
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: net-snmp
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: proftpd
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: exim
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: dovecot
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: postfix
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: mutt
+    aliases: ["neomutt"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: irssi
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: pidgin
+    aliases: ["libpurple"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: util-linux
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: coreutils
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: bash
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: git
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: subversion
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: ceph
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: ntp
+    aliases: ["ntpd"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (BigVul/CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: harfbuzz
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: cairo
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libexif
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libgcrypt
+    aliases: ["gnupg"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: libssh
+    aliases: ["libssh2"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: pcre
+    aliases: ["pcre2"]
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: protobuf
+    aliases: []
+    eval_sets: [primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul)"
+  - name: tensorflow
+    aliases: []
+    eval_sets: [primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul)"
+  - name: opencv
+    aliases: []
+    eval_sets: [primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul)"
+  - name: brotli
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: zstd
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
+  - name: lz4
+    aliases: []
+    eval_sets: [reveal, primevul]
+    source: "PrimeVul (CVEfixes/DiverseVul), Debian Security Tracker"
