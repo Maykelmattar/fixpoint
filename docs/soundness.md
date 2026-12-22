@@ -11,7 +11,8 @@ scripts/p2/soundness.py --manifest data/p2/codenet/manifest.jsonl --facts-root d
     --codenet "$CODENET" --out data/p2/soundness --jobs 16
 ```
 
-It writes one result per program under `programs/`, resumes from them, and aggregates into `soundness.json` and
+It writes one result per program under `programs/` (with the hash of the facts it checked; re-extracted facts
+are checked again), resumes from them, and aggregates into `soundness.json` and
 `soundness.md`. It exits nonzero if any violation is found.
 
 ## What is checked
@@ -23,13 +24,20 @@ It writes one result per program under `programs/`, resumes from them, and aggre
   makes a `for` header sound: it is entered first with the value from before the loop, and later at `i++`.
   Integers (plain `char` is signed on x86_64) are checked against Eva's set or interval, including its
   congruence. Floats are checked against Eva's interval with a printing tolerance (relative 1e-6 for `float`,
-  1e-12 for `double`). Pointers are checked for NULL against possible targets, or as integers when Eva's value
+  1e-11 for `double`: Eva prints 12 significant digits). Pointers are checked for NULL against possible targets, or as integers when Eva's value
   is integer-shaped.
 - **Reachability.** A line that runs is a violation when every statement fact on it says unreachable, or when it
   has no statement facts and every property on it is dead. A function that runs is a violation when Eva says it is
   never called.
 - **Precision.** For lines with one real statement: Eva's value width divided by the observed width over the run
   (max − min + 1 for integers), the share of singleton Eva values, and the share of unbounded ones, per type.
+
+- **Undefined behavior.** Eva's facts cover executions without undefined behavior: after an alarm it keeps only
+  the states where the alarm did not happen. Yet a run can still print the right output after reading an
+  uninitialized local or overflowing an `int`. A run's first undefined behavior happens at a statement Eva still
+  covers, so that statement carries an Eva alarm that is neither valid nor dead. So a violation at a step before
+  any line with such an alarm has run is a real analyzer bug. Later violations are listed under `possible_ub`
+  (with the first alarm's step and line). They are reported apart and do not fail the check.
 
 ## What is not checked (counted, never passed)
 
@@ -59,7 +67,8 @@ Globals are not compared: the tracer records locals and parameters.
 - `output_mismatch`: skipped. The sample input may not suit that submission, or the run has undefined behavior
   that Eva assumes away after an alarm. A violation's `alarms` field counts the program's non-valid Eva alarms
   for the same reason.
-- `timeout`, `runtime_error`, `compile_fail` and `check_error` are skipped and counted under `status`.
+- `timeout`, `runtime_error`, `compile_fail` and `check_error` are skipped and counted under `status`; rows
+  without facts, input or expected output are counted under `skipped_rows`.
 
 One sample input per problem exercises one path, so the check finds unsound facts on executed paths only. It
 says nothing about lines the run does not reach.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import sys
@@ -25,14 +26,18 @@ sys.path.insert(0, str(ROOT / "src"))
 from fixpoint import soundness  # noqa: E402
 
 
+def facts_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def check_one(source: str, facts: str, input_path: str, output_path: str, timeout: float, max_steps: int) -> dict:
-    expected = Path(output_path).read_text(errors="replace") if Path(output_path).is_file() else None
+    expected = Path(output_path).read_text(errors="replace")
     try:
         result = soundness.check_program(Path(source), Path(facts), Path(input_path).read_text(errors="replace"),
                                          expected, timeout=timeout, max_steps=max_steps)
     except Exception as error:  # a broken facts file or tracer crash must not stop the batch
         result = soundness.Result(status="check_error", error=f"{type(error).__name__}: {error}"[:500])
-    return soundness.as_dict(result)
+    return {**soundness.as_dict(result), "facts_sha256": facts_hash(Path(facts))}
 
 
 def report(summary: dict) -> str:
@@ -44,6 +49,8 @@ def report(summary: dict) -> str:
         f"- run status: {summary['status']}",
         f"- values compared: {summary['values_compared']}, inside Eva's value: {summary['values_passed']}",
         f"- violations: {len(summary['violations'])}",
+        f"- possible undefined behavior (violations after an Eva alarm ran; not failures): "
+        f"{len(summary['possible_ub'])}",
         f"- not comparable: {summary['not_comparable']}",
         "",
         "| type | facts | singleton | unbounded | exact | median Eva/observed width |",
@@ -74,7 +81,7 @@ def main() -> None:
 
     io_root = args.codenet / "derived" / "input_output" / "data"
     rows = [json.loads(line) for line in args.manifest.read_text().splitlines() if line.strip()]
-    todo, skipped = [], {"no_facts": 0, "no_input": 0}
+    todo, skipped = [], {"no_facts": 0, "no_input": 0, "no_output": 0}
     for row in rows:
         facts = args.facts_root / row["problem_id"] / row["submission_id"] / "facts.jsonl"
         sample = io_root / row["problem_id"] / "input.txt"
@@ -83,8 +90,10 @@ def main() -> None:
             skipped["no_facts"] += 1
         elif not sample.is_file():
             skipped["no_input"] += 1
-        elif not out.is_file():
-            todo.append((row, facts, sample, out))
+        elif not sample.with_name("output.txt").is_file():
+            skipped["no_output"] += 1
+        elif not out.is_file() or json.loads(out.read_text()).get("facts_sha256") != facts_hash(facts):
+            todo.append((row, facts, sample, out))  # new, or its facts were re-extracted since
     if args.limit is not None:
         todo = todo[: args.limit]
     print(f"{len(rows)} rows, {skipped}, {len(todo)} to check with {args.jobs} jobs", flush=True)
@@ -105,8 +114,10 @@ def main() -> None:
                 print(f"{k}/{len(futures)}", flush=True)
 
     results = {}
-    for path in sorted((args.out / "programs").glob("*/*.json")):
-        results[f"{path.parent.name}/{path.stem}"] = json.loads(path.read_text())
+    for row in rows:  # only this manifest's programs, not leftovers of earlier runs
+        path = args.out / "programs" / row["problem_id"] / f"{row['submission_id']}.json"
+        if path.is_file():
+            results[f"{row['problem_id']}/{row['submission_id']}"] = json.loads(path.read_text())
     summary = {**soundness.summarize(results), "skipped_rows": skipped}
     (args.out / "soundness.json").write_text(json.dumps(summary, indent=2) + "\n")
     (args.out / "soundness.md").write_text(report(summary))
