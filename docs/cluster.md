@@ -277,3 +277,21 @@ about 0.9 s of CPU per program, about 40 KB of output per program. That makes 14
 (about 2–3 h on 16 cores) and about 6 GB. Selection compiles about 290k unique files once (about 1 h on 14 cores,
 cached in `compile_cache.sqlite`); decontamination takes minutes. Programs Frama-C cannot parse (for example K&R
 implicit `int`) are logged as failures.
+
+Then the training tasks, with the plan's quality controls (minutes on a workstation):
+
+```bash
+uv run python scripts/p2/soundness.py --manifest data/p2/decontam/kept.jsonl --facts-root data/p2/codenet/facts \
+    --codenet "$CODENET" --out data/p2/soundness --jobs 16          # E1 spot check, docs/soundness.md
+uv run python scripts/p2/build_tasks.py --manifest data/p2/decontam/kept.jsonl --facts-root data/p2/codenet/facts \
+    --out data/p2/tasks --decontam data/p2/decontam --soundness data/p2/soundness/soundness.json --jobs 16
+```
+
+`build_tasks.py` drops programs where Eva cuts paths that real runs take (its "never executes" answers would then
+be wrong): a property invalid on a reached statement (an uninitialized read, a function falling off its end), a
+statement no execution gets past (Nonterm; accepted programs terminate), a run of E1 that contradicted Eva
+(`--soundness`), or more than half the statements dead (`--max-dead-ratio`). It answers reachability from all the
+statements of a line and drops questions asked twice with different answers. It generates tasks with `fixpoint.tasks` (the format of
+`tasks/eval.jsonl`, at most `--max-per-family` per program and family), balances yes/no and pair families over the
+whole corpus (`--balance 0.6`; natural rates in `balance.json`) and writes `tasks-NNNNN.jsonl` shards (shuffled
+within each shard), `programs.jsonl` (why each program was or was not used) and `data_card.{md,json}`.
