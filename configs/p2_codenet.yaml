@@ -1,0 +1,90 @@
+# Phase 2 Project CodeNet C corpus selection and Frama-C extraction settings.
+#
+# WP choice: OFF (wp: false, tools: [eva]).
+# Reason: docs/PLAN.md Phase 2 specifies whole-program Eva from `main` (with standard input
+# unknown) for Project CodeNet, reserving library mode (`-lib-entry`) + WP per function for
+# C libraries. CodeNet submissions are self-contained competitive-programming solutions
+# driven from `main`, so Eva already checks RTE assertions under full calling context;
+# running WP (Alt-Ergo + Z3) across >121k submissions would multiply CPU cost ~5-20x for
+# little non-redundant signal and frequent aborts on unimplemented C constructs.
+
+seed: 42
+per_problem_cap: 200
+target_pool_size: 121319  # TRACED pretraining size (docs/decisions/2026-12-19-k5-reference-facts.md)
+
+# Target spec settings (src/fixpoint/spec.py)
+machdep: x86_64
+main: main
+lib_entry: false
+cpp_args: []
+eva_args:
+  - -eva-precision
+  - "1"
+
+# Analyzer execution settings (scripts/p2/extract_codenet.sh)
+tools:
+  - eva
+wp: false
+wp_reason: >-
+  CodeNet submissions are whole-program solutions analyzed from main with unknown stdin
+  (docs/PLAN.md Phase 2); Eva already checks RTE assertions with full calling context,
+  whereas WP proves functions without calling context and multiplies CPU cost across
+  >121k files.
+timeout: 120  # seconds per Frama-C run (per submission)
+
+# Compile-check flags: exact K2 tracer GCC flags (src/fixpoint/tracer.py)
+compile_flags:
+  - -O0
+  - -g
+  - -std=c99
+  - -fpermissive
+  - --coverage
+  - -no-pie
+  - -lm
+compile_timeout: 10  # seconds per gcc compile check
+
+# CodeNet problems held out by evaluation sets: exclude_problems.txt from scripts/p2/decontaminate.py
+# (TRACED execution-estimation test and valid problems with identical-problem twins; 404 problems).
+exclude_problems: [
+  p00005, p00022, p00030, p00061, p00068, p00081, p00094, p00124, p00126, p00128,
+  p00169, p00175, p00222, p00252, p00289, p00351, p00387, p00391, p00398, p00418,
+  p00423, p00433, p00434, p00500, p00522, p00535, p00537, p00547, p00560, p00561,
+  p00595, p00615, p00621, p00700, p00708, p00729, p00739, p00809, p00872, p00885,
+  p00906, p00911, p00914, p00920, p00942, p00988, p01003, p01067, p01070, p01077,
+  p01096, p01119, p01123, p01136, p01139, p01164, p01206, p01211, p01241, p01316,
+  p01327, p01333, p01336, p01341, p01431, p01469, p01472, p01480, p01533, p01536,
+  p01540, p01549, p01558, p01582, p01593, p01636, p01730, p01742, p01760, p01810,
+  p01817, p01831, p01856, p01883, p01900, p01910, p01935, p01937, p01956, p01977,
+  p02005, p02019, p02022, p02024, p02047, p02049, p02087, p02091, p02101, p02102,
+  p02104, p02107, p02161, p02169, p02180, p02228, p02242, p02243, p02260, p02267,
+  p02268, p02272, p02278, p02298, p02315, p02316, p02327, p02331, p02374, p02388,
+  p02389, p02399, p02403, p02439, p02472, p02480, p02481, p02488, p02491, p02527,
+  p02554, p02569, p02570, p02588, p02626, p02655, p02672, p02675, p02682, p02728,
+  p02736, p02762, p02765, p02775, p02793, p02803, p02806, p02815, p02817, p02828,
+  p02830, p02856, p02865, p02893, p02895, p02915, p02935, p02941, p02981, p02994,
+  p03010, p03023, p03035, p03063, p03069, p03112, p03114, p03115, p03117, p03120,
+  p03121, p03123, p03138, p03148, p03153, p03161, p03163, p03164, p03170, p03173,
+  p03178, p03194, p03195, p03196, p03197, p03198, p03208, p03220, p03223, p03224,
+  p03229, p03230, p03244, p03246, p03249, p03250, p03266, p03267, p03268, p03269,
+  p03280, p03308, p03310, p03312, p03316, p03318, p03320, p03324, p03334, p03339,
+  p03340, p03341, p03342, p03353, p03354, p03355, p03356, p03371, p03373, p03379,
+  p03380, p03381, p03382, p03387, p03389, p03397, p03409, p03411, p03417, p03419,
+  p03434, p03450, p03452, p03458, p03460, p03466, p03479, p03480, p03481, p03482,
+  p03487, p03489, p03492, p03494, p03496, p03498, p03501, p03502, p03513, p03523,
+  p03525, p03526, p03527, p03528, p03530, p03533, p03535, p03536, p03537, p03538,
+  p03540, p03557, p03558, p03559, p03560, p03565, p03566, p03582, p03583, p03584,
+  p03589, p03590, p03593, p03600, p03602, p03611, p03612, p03613, p03614, p03625,
+  p03626, p03627, p03628, p03635, p03637, p03638, p03639, p03640, p03645, p03646,
+  p03647, p03648, p03659, p03661, p03664, p03672, p03673, p03674, p03675, p03676,
+  p03677, p03679, p03682, p03684, p03687, p03694, p03700, p03702, p03713, p03714,
+  p03715, p03716, p03721, p03731, p03732, p03733, p03734, p03739, p03740, p03741,
+  p03742, p03744, p03747, p03751, p03761, p03762, p03763, p03764, p03780, p03782,
+  p03783, p03794, p03798, p03800, p03809, p03815, p03816, p03817, p03818, p03825,
+  p03829, p03831, p03846, p03847, p03848, p03849, p03854, p03855, p03856, p03857,
+  p03859, p03862, p03863, p03864, p03865, p03868, p03870, p03872, p03875, p03876,
+  p03877, p03878, p03880, p03882, p03885, p03886, p03887, p03903, p03905, p03906,
+  p03907, p03908, p03909, p03911, p03912, p03914, p03915, p03916, p03917, p03919,
+  p03921, p03922, p03924, p03925, p03926, p03927, p03929, p03942, p03944, p03945,
+  p03947, p03964, p03965, p03966, p03967, p03990, p03999, p04001, p04008, p04013,
+  p04015, p04042, p04047, p04052,
+]
