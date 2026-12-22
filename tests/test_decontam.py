@@ -186,7 +186,7 @@ def test_end_to_end_outputs_and_missing_sets(tmp_path):
     assert (out / "exclude_problems.txt").read_text() == "p00010\np00011\n"
     log = (out / "decontamination.log").read_text()
     for field in ("jaccard_threshold: 0.8", "  - near_dup: 2", "  - problem: 1", "  - poj104: 1",
-                  "## Input SHA-256 Hashes", "allowed_missing_eval_sets: none", "files/s"):
+                  "## Input SHA-256 Hashes", "allowed_missing_eval_sets: none", "files/s", "Static-facts sources not found"):
         assert field in log
 
     (paths["cpp"]).unlink()

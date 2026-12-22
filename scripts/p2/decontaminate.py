@@ -155,7 +155,7 @@ def run(args: argparse.Namespace) -> dict[str, int]:
 
     args.out.mkdir(parents=True, exist_ok=True)
     order = {id(row): i for i, row in enumerate(manifest)}
-    removed.sort(key=lambda r: (r.get("problem_id", ""), r.get("submission_id", ""), r.get("path", "")))
+    removed.sort(key=lambda r: (r.get("problem_id") or "", r.get("submission_id") or "", r.get("path") or ""))
     write_jsonl(args.out / "kept.jsonl", sorted(kept, key=lambda r: order[id(r)]))
     write_jsonl(args.out / "removed.jsonl", removed)
     (args.out / "exclude_problems.txt").write_text("".join(f"{pid}\n" for pid in sorted(excluded)), encoding="utf-8")
@@ -179,6 +179,12 @@ def run(args: argparse.Namespace) -> dict[str, int]:
         total_excluded_problems=len(excluded), workers=args.jobs, elapsed_seconds=time.monotonic() - start,
         input_hashes=inputs, output_hashes=outputs,
     )
+    unresolved = sorted({row["file"] for row in read_manifest(args.static_facts_eval)
+                         if isinstance(row.get("file"), str) and row["file"]
+                         and not (Path(row["file"]) if Path(row["file"]).is_absolute() else ROOT / row["file"]).is_file()}
+                        ) if args.static_facts_eval.is_file() else []
+    log += "\n## Static-facts sources not found (only their prompt snippets were indexed)\n"
+    log += "".join(f"{path}\n" for path in unresolved) or "none\n"
     rate = len(pending) / query_seconds if query_seconds > 0 else 0.0
     log += f"\n## Throughput\nnear_dup_queries: {len(pending)} in {query_seconds:.1f}s ({rate:.1f} files/s)\n"
     (args.out / "decontamination.log").write_text(log, encoding="utf-8")
