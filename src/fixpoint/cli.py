@@ -49,7 +49,9 @@ def extract_one(path: Path, out_root: Path, tools: list[str], jobs: int, timeout
     summary = {"target": target.name, "main": target.main, "out": str(out), **facts.summary(collected)}
     if errors:
         summary["errors"] = errors
-    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    tmp = out / "summary.json.tmp"  # written last and atomically: batch runners treat it as "done"
+    tmp.write_text(json.dumps(summary, indent=2))
+    tmp.replace(out / "summary.json")
     return summary
 
 

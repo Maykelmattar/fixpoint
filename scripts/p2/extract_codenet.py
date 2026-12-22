@@ -63,6 +63,10 @@ def framac_version() -> str:
     return result.stdout.strip()
 
 
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def settings(config_path: Path, version: str) -> dict:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     tools = list(config.get("tools") or (["eva", "wp"] if config.get("wp") else ["eva"]))
@@ -72,6 +76,7 @@ def settings(config_path: Path, version: str) -> dict:
         "tools": tools,
         "timeout": float(config["timeout"]),
         "config_sha256": hashlib.sha256(canonical).hexdigest(),
+        "plugin_sha256": file_sha256(frama_c.plugin()),
     }
 
 
@@ -116,6 +121,11 @@ def main() -> None:
     out = args.out or args.corpus / "facts"
 
     current = settings(args.config, framac_version())
+    selection = args.corpus / "selection.json"
+    if selection.is_file():  # the specs carry eva_args etc.: they must come from this config
+        made_with = json.loads(selection.read_text(encoding="utf-8"))["config_sha256"]
+        if made_with != current["config_sha256"]:
+            raise SystemExit(f"{selection} was made with another config ({made_with[:12]}); rerun codenet_corpus.py")
     record_settings(out, current)
 
     shard_index, shard_count = args.shard
@@ -143,7 +153,10 @@ def main() -> None:
         }
         for k, future in enumerate(concurrent.futures.as_completed(futures), 1):
             row = futures[future]
-            _, error, elapsed = future.result()
+            try:
+                _, error, elapsed = future.result()
+            except Exception as crash:  # a worker died (e.g. out of memory): log the row, keep going
+                error, elapsed = f"worker crashed: {type(crash).__name__}: {crash}"[:500], 0.0
             seconds += elapsed
             if error is None:
                 n_ok += 1

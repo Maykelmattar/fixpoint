@@ -221,7 +221,7 @@ def _split_gcc_flags(flags: list[str]) -> tuple[list[str], list[str]]:
     return pre, link
 
 
-def _compile_one(path: Path, pre_flags: list[str], link_flags: list[str], timeout: float, work: Path) -> bool:
+def _compile_one(path: Path, pre_flags: list[str], link_flags: list[str], timeout: float, work: Path) -> bool | None:
     out_bin = work / "prog"
     cmd = ["gcc", *pre_flags, str(path), *link_flags, "-o", str(out_bin)]
     try:
@@ -241,7 +241,7 @@ def _compile_one(path: Path, pre_flags: list[str], link_flags: list[str], timeou
                 except ProcessLookupError:
                     pass
                 proc.wait()
-                return False
+                return None  # timed out: not a verdict, so not cached (a busy machine must not drop it for good)
             return proc.returncode == 0
     finally:
         for item in work.iterdir():
@@ -275,6 +275,7 @@ def check_compiles(
         }
 
         to_compile: dict[str, Path] = {}
+        timeouts = 0
         for cand in candidates:
             if cand.sha256 not in cached and cand.sha256 not in to_compile:
                 to_compile[cand.sha256] = cand.path
@@ -286,7 +287,7 @@ def check_compiles(
             for td in temp_dirs:
                 dir_queue.put(Path(td.name))
 
-            def _run(item: tuple[str, Path]) -> tuple[str, bool]:
+            def _run(item: tuple[str, Path]) -> tuple[str, bool | None]:
                 sha, path = item
                 work = dir_queue.get()
                 try:
@@ -299,7 +300,10 @@ def check_compiles(
             try:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
                     for sha, ok in pool.map(_run, to_compile.items()):
-                        cached[sha] = ok
+                        cached[sha] = bool(ok)
+                        if ok is None:
+                            timeouts += 1
+                            continue
                         pending_rows.append((sha, flags_key, int(ok)))
                         if len(pending_rows) >= 500:
                             conn.executemany(
@@ -335,6 +339,7 @@ def check_compiles(
         "compile_cache_hits": unique_total - len(to_compile),
         "compile_executed": len(to_compile),
         "dropped_compile_fail": dropped_compile_fail,
+        "compile_timeouts_not_cached": timeouts,
         "after_compile": len(kept),
     }
     return kept, counts, compiler_version

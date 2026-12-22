@@ -171,6 +171,7 @@ def test_failures_are_logged_and_shards_split(tmp_path):
     fake.write_text('#!/usr/bin/env bash\nif [[ $1 == -version ]]; then echo 32.1; exit 0; fi\nexit 3\n')
     fake.chmod(0o755)
     corpus_dir = fake_corpus(tmp_path, 5)
+    (tmp_path / "x.cmxs").write_bytes(b"stub plugin")
     res = run_extract(tmp_path, corpus_dir, "--shard", "1/2", framac=str(fake), plugin=str(tmp_path / "x.cmxs"))
     assert res.returncode != 0
     failed = [json.loads(line) for line in (tmp_path / "facts/failed.jsonl").read_text().splitlines()]
