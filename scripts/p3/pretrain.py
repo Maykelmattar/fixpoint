@@ -4,7 +4,7 @@
 Run in the `traced` env (Python 3.8, TRACED's pinned packages), with TRACED's arguments plus the ones below:
 
     python scripts/p3/pretrain.py --model_name_or_path microsoft/unixcoder-base-nine \\
-        --train_file data/p3/encoder/train.jsonl --validation_file data/p3/encoder/valid.jsonl \\
+        --train_file data/p3/encoder/train.json --validation_file data/p3/encoder/valid.json \\
         --output_dir runs/p3/fixpoint-unixcoder --num_train_epochs 10 ... \\
         [--reach_weight 1 --branch_weight 1 --rte_weight 1 --line_class_weights inverse_sqrt]
 

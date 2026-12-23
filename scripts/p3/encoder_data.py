@@ -4,6 +4,8 @@
     scripts/p3/encoder_data.py --programs data/p2/tasks/programs.jsonl --facts-root data/p2/codenet/facts \\
         [--mopsa-root data/p2/codenet/mopsa] --out data/p3/encoder --jobs 12
 
+Writes train.json and valid.json, one JSON object per line: TRACED's script needs the .json extension.
+
 TRACED labels each word of `src_seq` (the code, one space between C tokens) with three parallel sequences, `##` for
 no label: the variable kind, the value type and a quantized value observed in one execution. The same three come
 here from Eva instead of a trace. The value type and variable kind are the C type of the lval. The quantized value
@@ -233,7 +235,7 @@ def main() -> None:
     counts: dict[str, Counter] = defaultdict(Counter)
     written = Counter()
     with concurrent.futures.ProcessPoolExecutor(args.jobs) as pool, \
-            (args.out / "train.jsonl").open("w") as train, (args.out / "valid.jsonl").open("w") as valid:
+            (args.out / "train.json").open("w") as train, (args.out / "valid.json").open("w") as valid:
         mopsa_root = str(args.mopsa_root) if args.mopsa_root else None
         for item in pool.map(build, rows, [str(args.facts_root)] * len(rows), [mopsa_root] * len(rows), chunksize=64):
             if item is None:
