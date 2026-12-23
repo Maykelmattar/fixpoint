@@ -27,7 +27,7 @@ milestones:
   title: encoder ablations, combined arm and behavior studies (E14, E16, E17 on the encoder)
   gate: null
   core: true
-  note: No explicit gate. E4 to E6.
+  note: No explicit gate. E4 to E6, and TRACED + Fixpoint (E25).
 - id: M5
   title: LLM study
   gate: Fixpoint beats the format control on CRUXEval or REval with a confidence interval excluding zero.
@@ -80,11 +80,13 @@ research_questions:
 - id: RQ2
   title: Which signal helps which task, and does combining them help more?
   prediction: Static facts win on all-or-some-executions tasks, execution wins on input-specific tasks, the combination
-    is at least as good as the better one on each
+    is at least as good as the better one on each, and Fixpoint on top of an execution-trained model improves it on
+    all-or-some-executions tasks without losing its input-specific skills
   experiments:
   - E3
   - E9
   - E14
+  - E25
 - id: RQ3
   title: Do internal representations encode program semantics after training?
   prediction: Linear probes on hidden states decode value ranges, reachability and branch feasibility better than for
@@ -161,7 +163,7 @@ experiments:
 - id: E3
   question: Are static facts competitive with execution?
   compares: Fixpoint-UniXcoder versus TRACED
-  primary_metric: Same, plus execution estimation if regenerated
+  primary_metric: Same, plus execution estimation (path and value exact match)
   tag: core
 - id: E4
   question: Which facts transfer?
@@ -267,6 +269,12 @@ experiments:
   question: Are fine-tuned models more robust, and does fine-tuning keep the semantics?
   compares: Vulnerable-versus-patched pairs, E17 suite and E15 probes before and after Stage B
   primary_metric: Pair accuracy, invariance and sensitivity rates, probe accuracy
+  tag: core
+- id: E25
+  question: Does Fixpoint add to existing methods?
+  compares: Each released execution-trained checkpoint (TRACED; SemCoder; CodeI/O) + Fixpoint versus the same
+    checkpoint + matched control (MLM or format control) versus the checkpoint as released, same compute
+  primary_metric: Every benchmark the method’s own paper reports, plus the E2 or E7 metrics
   tag: core
 
 reproduction_targets:
@@ -400,14 +408,14 @@ reproduction_targets:
   metric: Exact match per path, per value
   published: null
   source: PLAN.md Phase 1
-  note: TRACED tables referenced. Regenerate or drop.
+  note: TRACED tables referenced. Regenerated with the K2 collector and always reported.
 - id: unixcoder-codenet
   benchmark: CodeNet
   model: UniXcoder
   metric: Exact match per path, per value
   published: null
   source: PLAN.md Phase 1
-  note: TRACED tables referenced. Regenerate or drop.
+  note: TRACED tables referenced. Regenerated with the K2 collector and always reported.
 - id: semcoder-cruxeval-i
   benchmark: CRUXEval-I
   model: SemCoder
