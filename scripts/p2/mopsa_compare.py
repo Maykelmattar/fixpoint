@@ -5,10 +5,11 @@
         --mopsa-root data/p2/codenet/mopsa --out data/p2/codenet/mopsa/compare.json
 
 Both analyzers are sound, so neither can prove safe what the other shows failing. Lines where Eva proves a check
-valid and MOPSA reports a definite error of that kind are listed with MOPSA's messages, for inspection. On
-2026-12-23 every one was another check of the kind, not a contradiction:
-- "Integer overflow" also covers conversions of negative values to unsigned types, which C defines;
-- the error concerns the lower bound of an access whose upper bound Eva proved.
+valid and MOPSA reports an error of that kind are listed with MOPSA's messages, for inspection. On the full corpus
+(2026-12-24, 139 lines), none was a contradiction (docs/decisions/2026-12-24-mopsa-second-analyzer.md):
+- another check of the kind on the line, such as the other bound or another index of the access;
+- a conversion MOPSA counts as overflow, which C does not make undefined;
+- a MOPSA error in a context MOPSA cannot rule out, which Eva shows unreachable.
 build_tasks only uses the other direction: a check proved when every MOPSA check of its kind on the line is safe.
 """
 
