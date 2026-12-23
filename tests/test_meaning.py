@@ -180,3 +180,10 @@ def test_callers_rule_follows_access_paths():
     assert meaning.reason(view)[1] == "callers_not_shown"  # `x->a = 0` does not change `x->b`
     other = {**view, "prompt": view["prompt"].replace("`x->b` be true", "`x->a` be true")}
     assert meaning.reason(other)[0]
+
+
+def test_callers_rule_sees_changes_later_in_the_loop():
+    code = "void g(int value) {\n  int s = 0;\n  while (value--) {\n    s++;\n  }\n}\n"
+    view = row("value_range", "Just before line 3 executes, which values can `value` hold?", "g", code=code)
+    view["prompt"] = view["prompt"].replace("Here is a C program", "Here is the function `g` of a larger C program")
+    assert meaning.reason(view)[0]  # `value--` in the loop header changes it on later tests

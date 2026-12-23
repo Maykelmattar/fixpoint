@@ -5,13 +5,13 @@
     "tasks": 564
   },
   "v2": {
-    "tasks": 426,
-    "sha256": "f87bdcd01121aa3eb479a85d66bdf9864efc119bd4563354c157464f78c332d5"
+    "tasks": 428,
+    "sha256": "47c05b9e8d1cfdbcbad0f26df2144acb19826afd522e07cdda3a40ab19e5abd3"
   },
   "hidden_targets": {
     "khash/khash": "its code is the KHASH_MAP_INIT_INT macro of khash.h, which no prompt shows"
   },
-  "kept_from_v1": 385,
+  "kept_from_v1": 388,
   "dropped_from_v1": {
     "branch": {
       "callers_not_shown": 17,
@@ -35,7 +35,7 @@
       "hidden_definitions": 17
     },
     "runtime_error": {
-      "callers_not_shown": 37,
+      "callers_not_shown": 34,
       "hidden_definitions": 1
     },
     "value_range": {
@@ -52,9 +52,9 @@
     "branch": 6,
     "reachability": 21,
     "runtime_error": 2,
-    "value_range": 12
+    "value_range": 11
   },
-  "unfilled": 138,
+  "unfilled": 136,
   "families": {
     "branch": {
       "v1": 59,
@@ -82,11 +82,11 @@
     },
     "runtime_error": {
       "v1": 98,
-      "v2": 62
+      "v2": 65
     },
     "value_range": {
       "v1": 109,
-      "v2": 94
+      "v2": 93
     }
   },
   "facts": {

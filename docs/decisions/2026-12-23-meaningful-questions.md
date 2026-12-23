@@ -61,15 +61,15 @@ questions with a reason per family, and drops programs with an unmodelled `scanf
 3. A new question must cover an aspect no kept question covers: (project, family, function, check kind, answer class
    for yes/no and pair families). Each family gets as many new questions as it lost, one per uncovered aspect,
    functions not yet asked about first; leftover slots go to the other families.
-4. A new question must also have a trustworthy answer. No full range of an integer type for `value_range`: Eva gives that when
+4. A new question must also have a trustworthy answer. No range as wide as an integer type (2^31 values or more, or a full 8- or 16-bit range) for `value_range`: Eva gives that when
    a libc specification says nothing, for example `ver.major` after `semver_parse("1.2.3", &ver)`, whose value is 1.
    No unproved "can fail" for `runtime_error`: an alarm Eva cannot discharge, such as `\initialized(&endptr)` after
    `strtol`, is not evidence the check fails.
 
-Result: 385 of the 564 v1 questions are kept, 41 are added, 426 in all. Of the 179 removed, 38 are khash's, 10 ask
-the fact of another kept question, and 131 have no reason to be asked (99 of them depend only on callers a
-function-only prompt does not show; the 6 repeated semver questions are among those). The 41 additions more than
-replace the duplicates; the remaining 138 slots stay empty because no further uncovered aspect with a trustworthy
+Result: 388 of the 564 v1 questions are kept, 40 are added, 428 in all. Of the 176 removed, 38 are khash's, 10 ask
+the fact of another kept question, and 128 have no reason to be asked (96 of them depend only on callers a
+function-only prompt does not show; the 6 repeated semver questions are among those). The 40 additions more than
+replace the duplicates; the remaining 136 slots stay empty because no further uncovered aspect with a trustworthy
 answer exists in these projects:
 `local_safety`, `dependencies`, `loop_bound` and `pointer_targets` have fewer than 50 facts per project, so v1
 already used all of them. Per-family counts: `tasks/eval_v2.report.json`.

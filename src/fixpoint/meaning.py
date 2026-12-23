@@ -86,6 +86,7 @@ class Block:
     header: str  # text before the brace: `for (i = 0; i < n; i++)`, `int f(int x)`, ...
     function: str | None = None  # set on a function body
     control: bool = False
+    end: int = 0  # line of the closing brace
 
 
 @dataclass
@@ -105,6 +106,7 @@ class Code:
             raise ValueError("blank() must keep every line")
         self.text = dict(zip(range(first, last + 1), joined))
         self.open_at, self.braceless, self.functions = {}, set(), {}
+        self.blocks: list[Block] = []
         stack: list[Block] = []
         start: list[int] = []
         header, header_line, parens = "", first, 0
@@ -140,6 +142,8 @@ class Code:
                 elif c == "}" and parens == 0:
                     if stack:
                         block, began = stack.pop(), start.pop()
+                        block.end = n
+                        self.blocks.append(block)
                         if block.function:
                             self.functions[block.function] = (began, n, block.header)
                     header = ""
@@ -236,6 +240,18 @@ class Code:
         """The last `case`, `default` or label line in since..line: a jump target starts a new run of lines."""
         return max((n for n in range(since, line + 1) if LABEL.match(self.text.get(n, ""))
                     and self.open_at.get(n) == self.open_at.get(line)), default=0)
+
+    def loop_end(self, line: int) -> int:
+        """Last line of the outermost loop that contains `line` or starts on it (0 if none): later iterations of
+        that loop run its later lines before `line` again."""
+        loop = re.compile(r"^\s*(?:\}\s*)?(?:for|while|do)\b")
+        ends = [b.end for b in self.blocks if b.control and b.line <= b.end
+                and (loop.match(b.header) or SIGNATURE.search(b.header) and not CONTROL.match(b.header))
+                and (b.line <= line <= b.end or b.line == line or line in self.header_lines(b))]
+        return max(ends, default=0)
+
+    def header_lines(self, block: Block) -> range:
+        return range(block.line - block.header.count("\n"), block.line + 1)
 
     def function_of(self, line: int) -> str | None:
         for name, (first, last, _) in self.functions.items():
@@ -363,7 +379,8 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
 
         def changed(n: str) -> bool:
             paths = re.findall(rf"(?<![\w.>]){re.escape(n)}\b(?:\s*(?:\.|->)\s*\w+)*", expr)
-            return any(code.assigned(n, first + 1, line, p if p.strip() != n else None) for p in paths or [n])
+            until = max(line, code.loop_end(line) + 1)  # a loop around the line changes it on later iterations
+            return any(code.assigned(n, first + 1, until, p if p.strip() != n else None) for p in paths or [n])
         if asked and all(n in params and not changed(n) for n in asked):
             return None, "callers_not_shown"  # only the arguments matter, and the callers are not shown
 

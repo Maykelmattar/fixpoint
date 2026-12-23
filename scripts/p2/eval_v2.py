@@ -57,9 +57,9 @@ def trustworthy(row: dict) -> bool:
 
     Eva gives up to the full type range when a libc specification says nothing (`strtol` on "1.2.3"), and reports
     an alarm it cannot discharge (`\\initialized(&endptr)` after `strtol`) as "can fail": neither is evidence."""
-    if row["family"] == "value_range":  # the full range of an integer type: Eva knows nothing about the value
-        return tuple(row["answer"]) not in {(lo, hi) for bits in (8, 16, 32, 64)
-                                             for lo, hi in ((-(2**(bits - 1)), 2**(bits - 1) - 1), (0, 2**bits - 1))}
+    if row["family"] == "value_range":  # (nearly) the full range of an integer type: Eva knows little about it
+        lo, hi = row["answer"]
+        return hi - lo < 2**31 and (lo, hi) not in {(-128, 127), (0, 255), (-(2**15), 2**15 - 1), (0, 2**16 - 1)}
     if row["family"] == "runtime_error":
         return row["certain"]
     return True
