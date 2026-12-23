@@ -30,9 +30,12 @@ KEYWORDS = frozenset(
     "auto break case char const continue default do double else enum extern float for goto if inline int long "
     "register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while "
     "_Bool bool true false NULL".split())
+LABEL = re.compile(r"^\s*(?:case\b|default\s*:|[A-Za-z_]\w*\s*:(?!:))")
+TYPES = ("int char short long float double signed unsigned bool _Bool void size_t const static register volatile "
+         "extern struct union enum").split()
 CONTROL = re.compile(r"^\s*(?:\}\s*)?(if|else|for|while|do|switch)\b")
 # Statements after which the rest of the function may not run; `break` and `continue` only leave the enclosing block.
-LEAVE = r"\b(?:return|goto|exit|_Exit|abort|longjmp)\b|\bwhile\s*\(\s*(?:1|true)\s*\)|\bfor\s*\(\s*;\s*;\s*\)"
+LEAVE = r"\b(?:return|goto|exit|_Exit|abort|longjmp|assert)\b|\bwhile\s*\(\s*(?:1|true)\s*\)|\bfor\s*\(\s*;\s*;\s*\)"
 EXIT = {False: re.compile(LEAVE), True: re.compile(LEAVE + r"|\b(?:break|continue)\b")}
 LITERAL = r"[-+]?\s*(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|''|\"\")[uUlLfF]*"
 UNBOUNDED = 2**31 - 1  # the Loop plugin's estimate when only the counter's type bounds the loop
@@ -98,7 +101,8 @@ class Code:
     def __post_init__(self):
         first, last = min(self.lines), max(self.lines)
         joined = blank("\n".join(self.lines.get(n, "") for n in range(first, last + 1))).split("\n")
-        assert len(joined) == last - first + 1, "blank() must keep every line"
+        if len(joined) != last - first + 1:
+            raise ValueError("blank() must keep every line")
         self.text = dict(zip(range(first, last + 1), joined))
         self.open_at, self.braceless, self.functions = {}, set(), {}
         stack: list[Block] = []
@@ -126,7 +130,10 @@ class Code:
                         block.header = header[sig.start():].strip()
                         header_line += header[:sig.start()].count("\n") - header[:len(header) - len(header.lstrip())].count("\n")
                     else:
-                        block.control = bool(CONTROL.match(header)) or header.strip().startswith(("case", "default"))
+                        macro = SIGNATURE.search(header)  # `rep(i, n) {`: a loop macro
+                        block.control = (bool(CONTROL.match(header)) or header.strip().startswith(("case", "default"))
+                                         or bool(macro and "=" not in header and not header.strip().startswith(
+                                             ("struct", "enum", "union"))))
                     stack.append(block)
                     start.append(header_line)
                     header = ""
@@ -140,8 +147,9 @@ class Code:
                     statement = header.strip()
                     if CONTROL.match(statement) and header_line < n:
                         self.braceless.update(range(header_line + 1, n + 1))
-                    elif CONTROL.match(statement) and re.match(r"\s*(?:\}\s*)?else\b|\s*(?:if|for|while)\s*\(", statement):
-                        pass  # `if (c) x = 1;` on one line: the line runs whenever the `if` does
+                    elif re.match(r"(?:\}\s*)?else\b", statement):
+                        self.braceless.add(n)  # `else x = 2;` on one line runs only when the `if` fails
+                    # `if (c) x = 1;` on one line: the line runs whenever the `if` does
                     header = ""
                 else:
                     header += c
@@ -154,6 +162,80 @@ class Code:
         text = self.text[prev].strip()
         return (text.startswith("#") or text.endswith((";", "{", "}", ":")) or text in ("else", "do")
                 or bool(CONTROL.match(text)) and text.endswith(")"))
+
+    @cached_property
+    def source(self) -> str:
+        return "\n".join(self.text[n] for n in sorted(self.text))
+
+    @cached_property
+    def constants(self) -> set[str]:
+        """Names whose value is fixed by the shown code: object-like macros, enum constants, `const` variables."""
+        src = self.source
+        names = set(re.findall(r"^\s*#\s*define\s+([A-Za-z_]\w*)\b(?!\()", src, re.M))
+        for body in re.findall(r"\benum\b[^;{]*\{([^}]*)\}", src):
+            names.update(re.findall(r"([A-Za-z_]\w*)\s*(?:=[^,]*)?(?:,|$)", body.strip()))
+        names.update(re.findall(r"\bconst\b[^;=()]*?\b([A-Za-z_]\w*)\s*=", src))
+        return names
+
+    @cached_property
+    def declared(self) -> tuple[set[str], set[str]]:
+        """(arrays, pointers) declared anywhere in the shown code, outside parameter lists."""
+        return self.declarations(self.source)
+
+    def scoped(self, function: str) -> tuple[set[str], set[str]]:
+        """(arrays, pointers) as seen inside `function`: its parameters are pointers, then its locals, then globals."""
+        first, last, header = self.functions[function]
+        inside = self.declarations("\n".join(self.text[n] for n in range(first, last + 1)))
+        spans = [range(a, b + 1) for a, b, _ in self.functions.values()]
+        outside = self.declarations("\n".join(t for n, t in self.text.items() if not any(n in r for r in spans)))
+        params = set(parameters(header))
+        arrays = (inside[0] | (outside[0] - inside[1])) - params
+        return arrays, inside[1] | outside[1] | params
+
+    def declarations(self, src: str) -> tuple[set[str], set[str]]:
+        """(arrays, pointers): names declared in `src` as arrays, or as pointers, outside parameter lists."""
+        types = set(TYPES) | set(re.findall(r"\btypedef\b[^;]*?\b([A-Za-z_]\w*)\s*;", self.source))
+        types |= set(re.findall(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+[A-Za-z_]", self.source, re.M))  # `#define ll long long`
+        arrays, pointers = set(), set()
+        for segment in re.split(r"[;{}]", "\n".join(t for t in src.splitlines() if not t.lstrip().startswith("#"))):
+            words = segment.split()
+            if not words or not (words[0] in types or re.fullmatch(r"\w+_t", words[0])):
+                continue
+            body = re.sub(r"^\s*(?:(?:" + "|".join(map(re.escape, sorted(types, key=len, reverse=True)))
+                          + r"|\w+_t)\b\s*)+(?:[A-Za-z_]\w*\s+)?", "", segment)
+            if "(" in body.split("=", 1)[0]:
+                continue  # a function or its parameters
+            depth, part, parts = 0, "", []
+            for c in body + ",":
+                depth += (c in "([") - (c in ")]")
+                if c == "," and depth == 0:
+                    parts.append(part)
+                    part = ""
+                else:
+                    part += c
+            for d in parts:
+                d = d.split("=", 1)[0]
+                m = re.match(r"\s*(\**)\s*([A-Za-z_]\w*)\s*(\[)?", d)
+                if m:  # `*a[3]` and `a[] = {...}` are arrays (of pointers): `[` binds tighter than `*`
+                    (arrays if m.group(3) else pointers if m.group(1) else set()).add(m.group(2))
+        return arrays, pointers
+
+    def assigned(self, name: str, first: int, last: int, path: str | None = None) -> bool:
+        """Whether lines first..last-1 may change `name`, or with `path` (`x->f`), that access or `name` itself."""
+        n = re.escape(name)
+        if path is not None:  # `x->f` changes by `x->f = ...` or `x = ...`, not by `x->g = ...`
+            exact = r"\s*".join(map(re.escape, re.findall(r"->|\w+|\S", path)))
+            lval = rf"(?<![\w.>])(?:{exact}|{n}(?!\s*(?:\.|->|\[)))"
+        else:
+            lval = rf"(?<![\w.>]){n}\b(?:\s*(?:\.|->)\s*\w+|\s*\[[^\]]*\])*"  # `x`, `x->f`, `x[i].g`
+        pattern = re.compile(rf"{lval}\s*(?:[-+*/%&|^]|<<|>>)?=(?!=)|{lval}\s*(?:\+\+|--)|(?:\+\+|--)\s*{lval}"
+                             rf"|&\s*{lval}|\*\s*\(?\s*{n}\b[^;]*?(?<![=!<>])=(?!=)")
+        return any(pattern.search(self.text.get(n, "")) for n in range(first, last))
+
+    def label_before(self, line: int, since: int) -> int:
+        """The last `case`, `default` or label line in since..line: a jump target starts a new run of lines."""
+        return max((n for n in range(since, line + 1) if LABEL.match(self.text.get(n, ""))
+                    and self.open_at.get(n) == self.open_at.get(line)), default=0)
 
     def function_of(self, line: int) -> str | None:
         for name, (first, last, _) in self.functions.items():
@@ -217,7 +299,7 @@ def names(text: str) -> list[str]:
     return [m for m in re.findall(r"(?<![\\\w.>])[A-Za-z_]\w*", text) if m not in KEYWORDS]
 
 
-def constant_for(header: str) -> bool:
+def constant_for(header: str, constants: set[str]) -> bool:
     """`for (i = 0; i < 10; i++)`-like loops: the iteration count reads off the header."""
     m = re.match(r"\s*(?:\}\s*)?for\s*\(", header)
     if not m:
@@ -230,13 +312,25 @@ def constant_for(header: str) -> bool:
     if depth or inside.count(";") != 2:
         return False
     init, cond, step = (p.strip() for p in inside.split(";"))
-    const = rf"(?:{LITERAL}|[A-Z_][A-Z0-9_]*)"
+    named = "|".join(map(re.escape, sorted(constants, key=len, reverse=True)))
+    const = rf"(?:{LITERAL}|{named})" if named else rf"(?:{LITERAL})"
     v = re.fullmatch(rf"(?:[A-Za-z_][\w\s]*\s+)?([A-Za-z_]\w*)\s*=\s*{const}", init)
     if not v:
         return False
     i = re.escape(v.group(1))
     return bool(re.fullmatch(rf"{i}\s*(?:<=?|>=?|!=)\s*{const}", cond)
                 and re.fullmatch(rf"(?:{i}\s*(?:\+\+|--|[-+]=\s*{const})|(?:\+\+|--)\s*{i})", step))
+
+
+def parameters(header: str) -> list[str]:
+    """Parameter names of a function header `f(int n, uint8_t b[SIZE][SIZE])`."""
+    inside = header.split("(", 1)[1].rsplit(")", 1)[0]
+    out = []
+    for p in inside.split(","):
+        found = IDENT.findall(re.sub(r"\[[^\]]*\]", "", p))
+        if p.strip() not in ("", "void") and found:
+            out.append(found[-1])
+    return out
 
 
 def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
@@ -257,35 +351,51 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
         return None, "mid_statement"  # "before line L" means nothing in the middle of an expression
     whole = not re.search(r"Here is the function `", row["prompt"])
     at = (row["target"], row["file"], function)
+    if not whole:  # an upper-case name the shown function neither declares nor receives is a macro defined elsewhere
+        arrays, pointers = code.declared
+        local = arrays | pointers | set(re.findall(r"\b(?:" + "|".join(TYPES) + r"|\w+_t)\b[\s*]+([A-Za-z_]\w*)",
+                                                   code.source)) | set(parameters(header))
+        code.constants = code.constants | {n for n in re.findall(r"\b[A-Z_][A-Z0-9_]*\b", code.source) if n not in local}
+    if not whole and family in ("value_range", "branch", "runtime_error"):
+        params = parameters(header)
+        expr = m.group(2) if family != "runtime_error" else m.group(3)
+        asked = [n for n in names(expr) if n not in code.constants]
+
+        def changed(n: str) -> bool:
+            paths = re.findall(rf"(?<![\w.>]){re.escape(n)}\b(?:\s*(?:\.|->)\s*\w+)*", expr)
+            return any(code.assigned(n, first + 1, line, p if p.strip() != n else None) for p in paths or [n])
+        if asked and all(n in params and not changed(n) for n in asked):
+            return None, "callers_not_shown"  # only the arguments matter, and the callers are not shown
 
     if family == "reachability":
         guards = code.controls(line)
         exits = code.exits_before(line, guards[-1].line + 1 if guards else first + 1, bool(guards))
         exit_key = exits[-1] if exits else 0
-        if guards:
-            g = guards[-1]
-            kw = CONTROL.match(g.header)
-            what = f"`{kw.group(1)}`" if kw else "`case`"
-            return (f"inside the {what} block opened at line {g.line}: needs whether some execution gets there",
-                    ("reach", *at, g.line, exit_key))
+        label = code.label_before(line, guards[-1].line if guards else first + 1)
         if line in code.braceless:
             return "the body of a control statement: needs whether its condition can let it run", ("reach", *at, line)
-        if exits:
-            return (f"after a possible exit at line {exits[-1]}: needs whether some execution gets past it",
-                    ("reach", *at, 0, exit_key))
+        if guards:
+            g = guards[-1]
+            kw = CONTROL.match(g.header) or SIGNATURE.search(g.header)
+            what = f"`{kw.group(1)}`" if kw else "`case`"
+            return (f"inside the {what} block opened at line {g.line}: needs whether some execution gets there",
+                    ("reach", *at, g.line, exit_key, label))
+        if exits or label:
+            where = f"a possible exit at line {exits[-1]}" if exits else f"the label at line {label}"
+            return (f"after {where}: needs whether some execution gets past it", ("reach", *at, 0, exit_key, label))
         if function != entry and whole:
-            return f"in `{function}`, not the entry: needs whether `{function}` is ever called", ("reach", *at, 0, 0)
+            return f"in `{function}`, not the entry: needs whether `{function}` is ever called", ("reach", *at, 0, 0, 0)
         return None, "always_runs" if function == entry else "callers_not_shown"
 
     if family == "value_range":
         lval = m.group(2)
-        if re.fullmatch(r"[A-Z_][A-Z0-9_]*", lval) or re.search(
-                rf"\bconst\b[^;=()]*\b{re.escape(lval)}\s*=", "\n".join(code.text.values())):
+        if lval in code.constants:
             return None, "named_constant"  # its value is its declaration
         if re.search(rf"\bfor\s*\(\s*(?:[A-Za-z_][\w\s]*\s)?{re.escape(lval)}\s*=[^=]", code.text[line]):
             return None, "counter_at_its_for"  # before the initialization, or at each test? ambiguous
         prev = max((n for n in range(first + 1, line) if code.text.get(n, "").strip()), default=None)
         if (prev is not None and not CONTROL.match(code.text[line]) and code.open_at[prev] == code.open_at[line]
+                and prev not in code.braceless and line not in code.braceless
                 and re.fullmatch(rf"\s*{re.escape(lval)}\s*=\s*{LITERAL}\s*;\s*", code.text[prev])):
             return None, "set_by_constant_just_before"
         return f"needs every value `{lval}` can hold on the executions that reach line {line}", None
@@ -294,7 +404,7 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
         cond = m.group(2)
         if not names(cond):
             return None, "constant_condition"
-        if constant_for(code.text[line]):
+        if constant_for(code.text[line], code.constants):
             return None, "constant_loop_condition"
         return f"needs the values of {', '.join(f'`{n}`' for n in dict.fromkeys(names(cond)))} at line {line}", None
 
@@ -312,7 +422,7 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
         returns = re.findall(r"\breturn\b\s*([^;]*);", body)
         if len({r.strip() for r in returns}) <= 1 and all(re.fullmatch(LITERAL, r.strip()) for r in returns):
             return None, "constant_result"
-        params = [p for p in header.split("(", 1)[1].rsplit(")", 1)[0].split(",") if p.strip() not in ("", "void")]
+        params = parameters(header)
         used = sorted(code.globals & set(names(body)))
         if not params and not used:
             return None, "no_inputs"
@@ -323,7 +433,7 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
     if family == "loop_bound":
         if row["answer"] >= UNBOUNDED:
             return None, "no_bound"  # nothing but the counter's type bounds the loop: the question has no answer
-        if constant_for(code.text[line]):
+        if constant_for(code.text[line], code.constants):
             return None, "constant_loop"
         return f"the loop at line {line} has no constant bound in its header: needs how its condition evolves", None
 
@@ -331,11 +441,10 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
         lval = m.group(2)
         bases = list(dict.fromkeys(names(lval)))
         deref = "*" in lval or "->" in lval
-        arrays = [b for b in bases if re.search(rf"\b{re.escape(b)}\s*\[\s*[^\]\s]", "\n".join(code.text.values()))
-                  and not re.search(rf"\(\s*[^()]*\b{re.escape(b)}\s*\[", header)]
+        arrays, _ = code.scoped(function)
         if not deref and "[" not in lval:
             return None, "plain_variable_access"
-        if bases and set(bases[:1]) <= set(arrays):
+        if bases and bases[0] in arrays and "->" not in lval:
             return None, "names_its_array"  # `a[i]`, `*(a + i)` on a declared array `a` can only touch `a`
         return f"`{lval}` goes through the pointer `{bases[0] if bases else lval}`: needs what it can point to", None
 

@@ -19,7 +19,8 @@ add questions that cover an uncovered aspect and that are meaningful". Three fin
 
 `src/fixpoint/meaning.py` decides, from the task alone (the code it shows and its question), whether a question
 has a reason to be asked, and states the reason in a new `reason` field. The rules never read the answer, except
-that a loop bound of 2147483647 means "no bound found", so a model cannot learn the selection from the answers.
+that a loop bound of 2147483647 means "no bound found" and that the same question with two answers is dropped
+(neither favours an answer class), so a model cannot learn the selection from the answers.
 
 | rule | families | why the question goes |
 |---|---|---|
@@ -27,18 +28,18 @@ that a loop bound of 2147483647 means "no bound found", so a model cannot learn 
 | `line_not_in_function` | all but dependencies | the line asked about is not in that function |
 | `mid_statement` | reachability, value_range | "before line L" or "can line L run" means nothing in the middle of an expression |
 | `conflicting_answers`, `repeated_question` | all | the same question twice, with the same or different answers |
-| `same_fact_as_another` | reachability | every line of a block runs if any does (up to an exit in the block), and every top-level line of a called function runs if it is called: one question per block, exit and function |
+| `same_fact_as_another` | reachability | every line of a block runs if any does, up to an exit (`return`, `goto`, `break`, `exit`, `assert`, ...) or a label (`case`, `default`, `L:`) in it, and every top-level line of a called function runs if it is called: one question per block, exit, label and function. A one-line `else x;` and a braceless body get their own question. Loop macros (`rep(i, n) {`) count as blocks |
 | `always_runs` | reachability | straight-line code at the top of the entry function |
-| `callers_not_shown` | reachability | top-level line of a function shown alone: the answer is whether unseen code calls it |
+| `callers_not_shown` | reachability, value_range, branch, runtime_error | in a function shown alone: a top-level line (the answer is whether unseen code calls it), or an expression over parameters that the function has not changed by that line (only the unseen arguments matter) |
 | `set_by_constant_just_before` | value_range | `x = 0;` on the line before |
-| `named_constant` | value_range | `MAX_SIZE`, or a `const` variable: its value is its declaration |
+| `named_constant` | value_range | an object-like `#define`, an enum constant or a `const` variable of the shown code; in a function shown alone, also an upper-case name it neither declares nor receives (a macro defined elsewhere). An upper-case variable such as `N` read by `scanf` is not a constant |
 | `counter_at_its_for` | value_range | "`i` just before `for (i = 0; ...)`": before the initialization, or at each test? |
 | `constant_condition`, `constant_loop_condition` | branch | no variables, or the test of a constant `for` header |
 | `plain_variable_access`, `constant_check` | runtime_error, local_safety | `\valid(&x)` on a plain variable; no variables |
 | `constant_result` | dependencies | every `return` returns the same literal |
 | `no_inputs` | dependencies | no parameters and no global read: the answer can only be "none" |
 | `constant_loop`, `no_bound` | loop_bound | the bound reads off the header; or there is no bound |
-| `plain_variable_access`, `names_its_array` | pointer_targets | `x`, `s.f`, or `a[i]` on a declared array `a`: the access can only touch the variable it names |
+| `plain_variable_access`, `names_its_array` | pointer_targets | `x`, `s.f`, or `a[i]` / `*(a + i)` where `a` is an array in the function's scope (a local or global array, not a parameter or pointer): the access can only touch the variable it names |
 
 Kept questions carry their reason, for example "inside the `if` block opened at line 240: needs whether some
 execution gets there", or "`*p` goes through the pointer `p`: needs what it can point to".
@@ -60,15 +61,16 @@ questions with a reason per family, and drops programs with an unmodelled `scanf
 3. A new question must cover an aspect no kept question covers: (project, family, function, check kind, answer class
    for yes/no and pair families). Each family gets as many new questions as it lost, one per uncovered aspect,
    functions not yet asked about first; leftover slots go to the other families.
-4. A new question must also have a trustworthy answer. No full 32-bit range for `value_range`: Eva gives that when
+4. A new question must also have a trustworthy answer. No full range of an integer type for `value_range`: Eva gives that when
    a libc specification says nothing, for example `ver.major` after `semver_parse("1.2.3", &ver)`, whose value is 1.
    No unproved "can fail" for `runtime_error`: an alarm Eva cannot discharge, such as `\initialized(&endptr)` after
    `strtol`, is not evidence the check fails.
 
-Result: 429 of the 564 v1 questions are kept, 37 are added, 466 in all. Of the 135 removed, 38 are khash's,
-14 are duplicates proper (6 repeated questions, 8 asking the fact of another; khash's own repeats are among its 38)
-and 83 have no reason to be asked. The 37 additions more than replace the duplicates; the remaining 98 slots stay
-empty because no further uncovered aspect with a trustworthy answer exists in these projects:
+Result: 385 of the 564 v1 questions are kept, 41 are added, 426 in all. Of the 179 removed, 38 are khash's, 10 ask
+the fact of another kept question, and 131 have no reason to be asked (99 of them depend only on callers a
+function-only prompt does not show; the 6 repeated semver questions are among those). The 41 additions more than
+replace the duplicates; the remaining 138 slots stay empty because no further uncovered aspect with a trustworthy
+answer exists in these projects:
 `local_safety`, `dependencies`, `loop_bound` and `pointer_targets` have fewer than 50 facts per project, so v1
 already used all of them. Per-family counts: `tasks/eval_v2.report.json`.
 

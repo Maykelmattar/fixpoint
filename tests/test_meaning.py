@@ -116,3 +116,67 @@ def test_blank_keeps_every_line():
     assert out.count("\n") == text.count("\n") and "{" not in out and "x" not in out
     for unterminated in ("char c = '\nint x;\n", 'puts("abc\nint x;\n'):
         assert meaning.blank(unterminated).count("\n") == 2
+
+
+REVIEW = """\
+#include <stdio.h>
+#define rep(i, n) for (i = 0; i < (n); i++)
+int f(int n, int *p) {
+  int s;
+  if (n > 0) s = 1;
+  else s = 2;
+  switch (n) {
+  case 1:
+    s = 3;
+    break;
+  case 2:
+    s = 4;
+  }
+  p[0] = s;
+  return s;
+}
+int main(void) {
+  int N, i, a[5], b[5], c;
+  scanf("%d", &N);
+  for (i = 0; i < N; i++)
+    c = i;
+  rep(i, N) {
+    a[i] = f(i, c ? a : b);
+  }
+  return 0;
+}
+"""
+
+
+def test_review_findings():
+    def w(family, question, function="main"):
+        return meaning.reason(row(family, question, function, code=REVIEW))
+
+    one, other = w("reachability", "Can line 5 ever execute?", "f"), w("reachability", "Can line 6 ever execute?", "f")
+    assert one[1] != other[1] and other[0].startswith("the body of a control statement")  # one-line else
+    assert w("reachability", "Can line 9 ever execute?", "f")[1] != w("reachability", "Can line 12 ever execute?", "f")[1]
+    assert w("value_range", "Just before line 20 executes, which values can `N` hold?")[0]  # a variable, not a macro
+    assert w("loop_bound", "Each time the loop at line 20 is entered, at most how many iterations can it run?")[0]
+    assert w("branch", "At line 20, can the condition `i < N` be true? Can it be false?")[0]
+    access = "At line 14, which variables can the access `{}` read or write?"
+    assert w("pointer_targets", access.format("*(p + 0)"), "f")[0]  # `p` is a pointer, even though it is indexed
+    assert w("pointer_targets", "At line 23, which variables can the access `a[i]` read or write?")[1] == \
+        "names_its_array"
+    assert w("reachability", "Can line 23 ever execute?")[0].startswith("inside the `rep` block")  # a loop macro
+
+
+def test_callers_not_shown_in_a_function_view():
+    view = row("value_range", "Just before line 7 executes, which values can `n` hold?", "f", code=REVIEW)
+    view["prompt"] = view["prompt"].replace("Here is a C program", "Here is the function `f` of a larger C program")
+    assert meaning.reason(view)[1] == "callers_not_shown"
+    assert meaning.reason({**view, "prompt": view["prompt"].replace("line 7 executes, which values can `n`",
+                                                                     "line 7 executes, which values can `s`")})[0]
+
+
+def test_callers_rule_follows_access_paths():
+    code = "struct s { int a, b; };\nvoid g(struct s *x) {\n  x->a = 0;\n  if (x->b) x->a = 1;\n}\n"
+    view = row("branch", "At line 4, can the condition `x->b` be true? Can it be false?", "g", code=code)
+    view["prompt"] = view["prompt"].replace("Here is a C program", "Here is the function `g` of a larger C program")
+    assert meaning.reason(view)[1] == "callers_not_shown"  # `x->a = 0` does not change `x->b`
+    other = {**view, "prompt": view["prompt"].replace("`x->b` be true", "`x->a` be true")}
+    assert meaning.reason(other)[0]

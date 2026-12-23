@@ -5,14 +5,18 @@
     "tasks": 564
   },
   "v2": {
-    "tasks": 466,
-    "sha256": "5b153cfc9aec51d636ac4faa9024d7ba2896ebce15005e136749423d2c922664"
+    "tasks": 426,
+    "sha256": "f87bdcd01121aa3eb479a85d66bdf9864efc119bd4563354c157464f78c332d5"
   },
   "hidden_targets": {
     "khash/khash": "its code is the KHASH_MAP_INIT_INT macro of khash.h, which no prompt shows"
   },
-  "kept_from_v1": 429,
+  "kept_from_v1": 385,
   "dropped_from_v1": {
+    "branch": {
+      "callers_not_shown": 17,
+      "hidden_definitions": 1
+    },
     "dependencies": {
       "constant_result": 1,
       "hidden_definitions": 4
@@ -26,37 +30,35 @@
     },
     "reachability": {
       "always_runs": 3,
-      "callers_not_shown": 51,
-      "same_fact_as_another": 8,
+      "callers_not_shown": 34,
+      "same_fact_as_another": 10,
       "hidden_definitions": 17
     },
     "runtime_error": {
-      "repeated_question": 6,
+      "callers_not_shown": 37,
       "hidden_definitions": 1
     },
     "value_range": {
+      "callers_not_shown": 11,
       "counter_at_its_for": 6,
       "named_constant": 1,
       "hidden_definitions": 9
-    },
-    "branch": {
-      "hidden_definitions": 1
     },
     "local_safety": {
       "hidden_definitions": 5
     }
   },
   "added": {
-    "branch": 7,
-    "reachability": 14,
-    "runtime_error": 3,
-    "value_range": 13
+    "branch": 6,
+    "reachability": 21,
+    "runtime_error": 2,
+    "value_range": 12
   },
-  "unfilled": 98,
+  "unfilled": 138,
   "families": {
     "branch": {
       "v1": 59,
-      "v2": 65
+      "v2": 47
     },
     "dependencies": {
       "v1": 41,
@@ -76,15 +78,15 @@
     },
     "reachability": {
       "v1": 117,
-      "v2": 52
+      "v2": 74
     },
     "runtime_error": {
       "v1": 98,
-      "v2": 94
+      "v2": 62
     },
     "value_range": {
       "v1": 109,
-      "v2": 106
+      "v2": 94
     }
   },
   "facts": {
