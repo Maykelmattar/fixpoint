@@ -12,10 +12,10 @@ user=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p')
 [[ -n $user ]] || { echo "kaggle CLI not signed in" >&2; exit 1; }
 name=fixpoint-p3-$arm-${lr/-/m}; [[ ${PROBE:-0} == 1 ]] && name=fixpoint-p3-probe
 dir=$(mktemp -d)
-REV=$rev ARM=$arm LR=$lr PROBE=${PROBE:-0} DATA=/kaggle/input/fixpoint-p3-encoder python3 -I - "$root/scripts/kaggle/pretrain_job.sh" "$dir/kernel.py" <<'PY'
+REV=$rev ARM=$arm LR=$lr PROBE=${PROBE:-0} PROBE_LENGTHS=${PROBE_LENGTHS:-} DATA=/kaggle/input/fixpoint-p3-encoder python3 -I - "$root/scripts/kaggle/pretrain_job.sh" "$dir/kernel.py" <<'PY'
 import os, sys
 job, out = sys.argv[1:]
-env = {k: os.environ[k] for k in ("REV", "ARM", "LR", "DATA", "PROBE")}
+env = {k: os.environ[k] for k in ("REV", "ARM", "LR", "DATA", "PROBE", "PROBE_LENGTHS")}
 open(out, "w").write(
     "import os, subprocess, sys\n"
     f"env = dict(os.environ, **{env!r})\n"

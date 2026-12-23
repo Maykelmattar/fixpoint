@@ -48,19 +48,21 @@ esac
 out=/kaggle/working/p3/$ARM-lr$LR
 steps=1190
 if [[ ${PROBE:-0} == 1 ]]; then
-  # Every program is ~1,100 words, so every batch is cut at 1,024 tokens: the worst case for memory and time.
+  # PROBE_LENGTHS (word counts, sampled at random) gives the programs a real length distribution; without it every program
+  # is ~1,100 words, so every batch is cut at 1,024 tokens: the worst case for memory and time.
   DATA=/tmp/probe_data; out=/kaggle/working/p3/probe; steps=4; mkdir -p "$DATA"
-  "$py" - "$DATA" <<'PY'
-import json, random, sys
+  PROBE_LENGTHS=${PROBE_LENGTHS:-1098} "$py" - "$DATA" <<'PY'
+import json, os, random, sys
 random.seed(0)
-lines = [" ".join(["x", "=", "y", "+", "1", ";"] * 183) for _ in range(1)]
+lengths = [int(x) for x in os.environ["PROBE_LENGTHS"].split()]
+pattern = ["x", "=", "y", "+", "1", ";"]
 with open(f"{sys.argv[1]}/train.json", "w") as tr, open(f"{sys.argv[1]}/valid.json", "w") as va:
-    for i in range(1100):
-        words = lines[0].split()
-        n = len(words)
+    for i in range(3200):
+        n = max(lengths[random.randrange(len(lengths))], 12)
+        words = (pattern * (n // 6 + 1))[:n]
         def seq(choices):
             return " ".join(random.choice(choices) if k % 6 == 0 else "##" for k in range(n))
-        row = {"entry_variables": "", "src_seq": lines[0],
+        row = {"entry_variables": "", "src_seq": " ".join(words),
                "var_type_seq": seq(["basic_type", "pointer"]), "value_type_seq": seq(["int", "double"]),
                "abstract_value_seq": seq(["POSITIVE", "ZERO"]), "reach_seq": seq(["REACHABLE", "UNREACHABLE"]),
                "branch_seq": seq(["BOTH", "ONLY_TRUE"]), "rte_seq": seq(["PROVED", "MAY_FAIL"])}
