@@ -144,6 +144,34 @@ def test_mopsa_proofs_make_runtime_answers_certain(tmp_path):
     assert "MOPSA 1.2 on 1 of the programs used" in (out / "data_card.md").read_text()
 
 
+def test_mopsa_proves_only_the_kinds_it_checks_like_eva(tmp_path):
+    """MOPSA checks an access against the whole object and not a negative shift operand or INT_MIN % -1: its safe
+    checks must not settle index_bound, shift or signed_overflow written with `/`."""
+    kinds = [("index_bound", "x < 10"), ("shift", "0 ≤ x"), ("signed_overflow", "x / 2 ≤ 2147483647"),
+             ("signed_overflow", "x + 1 ≤ 2147483647"), ("division_by_zero", "x != 0")]
+    alpha = read(FIXTURE / "alpha" / "facts.jsonl")
+    props = [f for f in alpha if f["kind"] == "property" and f.get("tool") == "eva"]
+    swap = {id(f): kinds[i % len(kinds)] for i, f in enumerate(props)}
+    facts = [{**f, "status": "unknown", "property_kind": swap[id(f)][0], "property": swap[id(f)][1]}
+             if id(f) in swap else f for f in alpha]
+    facts_root, mopsa_root = tmp_path / "facts", tmp_path / "mopsa"
+    rows = [place(facts_root, "p1", "proved", [{**f, "target": "proved"} for f in facts])]
+    (mopsa_root / "p1/proved").mkdir(parents=True)
+    (mopsa_root / "p1/proved/checks.json").write_text(json.dumps(
+        [{"tool": "mopsa", "kind": "check", "function": None, "file": f["file"], "line": f["line"], "check": "x",
+          "rte_kinds": [swap[id(f)][0]], "status": "safe", "message": ""} for f in props]))
+    manifest = tmp_path / "kept.jsonl"
+    manifest.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    out = tmp_path / "tasks"
+    subprocess.run([sys.executable, str(ROOT / "scripts/p2/build_tasks.py"), "--manifest", str(manifest),
+                    "--facts-root", str(facts_root), "--out", str(out), "--jobs", "1", "--balance", "0",
+                    "--mopsa-root", str(mopsa_root)], check=True, cwd=ROOT, capture_output=True, text=True)
+    runtime = [t for shard in sorted(out.glob("tasks-*.jsonl")) for t in read(shard) if t["family"] == "runtime_error"]
+    settled = {(t["prompt"].split("check `")[-1].split("`")[0], t["certain"]) for t in runtime}
+    assert settled == {("x < 10", False), ("0 ≤ x", False), ("x / 2 ≤ 2147483647", False),
+                       ("x + 1 ≤ 2147483647", True), ("x != 0", True)}
+
+
 def test_mopsa_compare_counts_and_lists_definite_errors():
     spec = importlib.util.spec_from_file_location("mopsa_compare", ROOT / "scripts/p2/mopsa_compare.py")
     module = importlib.util.module_from_spec(spec)
@@ -179,3 +207,21 @@ def test_mopsa_timeout_kills_the_wrapped_process(tmp_path):
     with pytest.raises(ProcessLookupError):
         import os
         os.kill(child, 0)
+
+
+def test_mopsa_report_from_an_earlier_run_is_removed(tmp_path, monkeypatch):
+    """mopsa-c does not truncate its report; run_mopsa must delete an older one so a shorter report parses."""
+    import pytest
+
+    from fixpoint import mopsa
+    from fixpoint.spec import Target
+
+    report = tmp_path / "mopsa.json"
+    report.write_text('{"success": true, "checks": []}' + " " * 200 + '"tail of a longer, older report"}')
+    fake = tmp_path / "mopsa-c"
+    fake.write_text(f"#!/bin/sh\nprintf '{{\"success\": false}}' 1<> {report}\n")  # writes in place, like mopsa-c
+    fake.chmod(0o755)
+    monkeypatch.setenv("MOPSA", str(fake))
+    target = Target(name="t", sources=[])
+    with pytest.raises(RuntimeError, match="mopsa-c failed"):  # parsed: success false, not a JSON error
+        mopsa.run_mopsa(target, tmp_path, timeout=10)

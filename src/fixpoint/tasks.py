@@ -155,6 +155,22 @@ def task(fact: dict, family: str, text: str, answer_format: str, answer, certain
     }
 
 
+# The alarm kinds a MOPSA proof settles. A proof covers an Eva alarm when every MOPSA check of its kind on the line is
+# safe, so MOPSA must check every operation an alarm of that kind can come from, with the same condition. Checked on
+# small programs with MOPSA 1.2 on 2026-12-24:
+# - index_bound is left out: MOPSA checks an access against the whole object, so a[0][j] with j = 3 inside int a[3][3],
+#   or s.arr[k] inside a struct, is safe for MOPSA while Eva's `j < 3` fails;
+# - shift is left out: MOPSA checks the shift amount, not Eva's `0 ≤ x` for a negative left operand;
+# - signed_overflow with `/` is left out: Eva writes INT_MIN % -1 as `a / b ≤ 2147483647`, which MOPSA does not check.
+# MOPSA's memory check covers null, freed and read-only memory, and its overflow check covers +, -, *, unary minus,
+# ++ and << results.
+MOPSA_PROVES = ("mem_access", "signed_overflow", "division_by_zero", "pointer_comparison")
+
+
+def mopsa_settles(kind: str, check: str) -> bool:
+    return kind in MOPSA_PROVES and not (kind == "signed_overflow" and "/" in check)
+
+
 def mopsa_verdicts(facts: list[dict]) -> dict[tuple[str, int, str], list[str]]:
     """MOPSA's verdicts per (file, line, RTE alarm kind)."""
     verdicts = defaultdict(list)
@@ -205,8 +221,10 @@ def candidates(facts: list[dict], context: Context, entry: str) -> Iterator[dict
                 continue
             if fact["tool"] == "eva":
                 # Both analyzers are sound: the check cannot fail if either proves it, Eva for
-                # this alarm or MOPSA for every check of that kind on the line.
+                # this alarm or MOPSA for every check of that kind on the line (for the kinds of MOPSA_PROVES).
                 verdicts = mopsa.get((Path(fact["file"]).name, line, fact["property_kind"]), [])
+                if not mopsa_settles(fact["property_kind"], check):
+                    verdicts = []
                 provers = [tool for tool, proved in (("eva", fact["status"] == "valid"),
                                                      ("mopsa", bool(verdicts) and set(verdicts) == {"safe"}))
                            if proved]

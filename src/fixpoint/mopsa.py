@@ -65,6 +65,8 @@ def run_mopsa(target: Target, out: Path, timeout: float | None = None) -> Path:
         elif flag.startswith(("-D", "-U", "-include", "-std")):
             args.append(f"-ccopt={flag}")
     args += [str(source) for source in target.sources if ".frama-c" not in source.parts]
+    # mopsa-c writes the report without truncating it: a shorter report would keep the tail of an older one.
+    report.unlink(missing_ok=True)
     with log.open("w") as f:
         run_group(args, f, timeout)
     # mopsa-c exits non-zero whenever it reports an alarm; the report says whether it ran.
