@@ -209,6 +209,14 @@ class SyncAtStepAccelerator(traced.Accelerator):
                     module.require_backward_grad_sync = True
 
             model.register_forward_pre_hook(hook)
+            # A new pass over the loader is TRACED's step 0, also after its mid-epoch break at max_train_steps.
+            base = type(train_loader)
+
+            def fresh_iter(loader):
+                state["step"] = 0
+                return base.__iter__(loader)
+
+            train_loader.__class__ = type(base.__name__, (base,), {"__iter__": fresh_iter})
         return out
 
 
