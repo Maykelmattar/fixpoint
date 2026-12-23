@@ -106,8 +106,19 @@ The budget follows K5 (decision of 2026-12-19), not TRACED's packed count:
 `scripts/kaggle/pretrain_job.sh` runs one arm at one rate in one Kaggle session: 4 per device x 2 T4 x 128
 accumulation, the same layout for every arm. That is half of TRACED's per-device 8: a batch padded to 1,024 tokens
 at 8 needs about 16 GB, more than a T4 has. K5 allows any layout that gives 1,024. `PROBE=1` measures the peak
-memory and the speed before the first run. The full training log is kept in the run's output (`train.log`). It does not resume, because TRACED's step resume miscounts under
-accumulation and its epoch resume restarts the step count. A cut run is rerun from the start.
+memory and the speed before the first run. The full training log is kept in the run's output (`train.log`).
+
+The job does not resume, because TRACED's step resume miscounts under accumulation and its epoch resume restarts the
+step count. A cut run is rerun from the start.
+
+**Measured on a free T4** (single GPU, every program 1,024 tokens): peak memory 9.4 GB of 14.6 GB, 0.475 s per
+micro-batch of 4. A run makes about 152,000 micro-batches per GPU.
+
+**Gradient sync.** TRACED's loop syncs the two GPUs' gradients on every micro-batch: it has no `no_sync`, so DDP
+all-reduces about 500 MB each time. `pretrain.py` syncs only on the micro-batches where TRACED's loop then steps the
+optimizer (`SyncAtStepAccelerator`). Gradients add up locally in between and are averaged at the sync, so the
+updates are the same up to floating-point rounding. Only the communication changes, and it changes the same way for
+every arm.
 
 A CPU test on Kaggle (24 programs, 2 steps, `inverse_sqrt`) ran TRACED's environment end to end:
 - all seven losses are finite;
