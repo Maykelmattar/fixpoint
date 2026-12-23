@@ -408,14 +408,14 @@ reproduction_targets:
   metric: Exact match per path, per value
   published: null
   source: PLAN.md Phase 1
-  note: TRACED tables referenced. Regenerate or drop.
+  note: TRACED tables referenced. Regenerated with the K2 collector and always reported.
 - id: unixcoder-codenet
   benchmark: CodeNet
   model: UniXcoder
   metric: Exact match per path, per value
   published: null
   source: PLAN.md Phase 1
-  note: TRACED tables referenced. Regenerate or drop.
+  note: TRACED tables referenced. Regenerated with the K2 collector and always reported.
 - id: semcoder-cruxeval-i
   benchmark: CRUXEval-I
   model: SemCoder

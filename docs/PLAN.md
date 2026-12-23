@@ -69,7 +69,7 @@ The core is a complete paper on its own; extensions add depth without blocking i
 | Part | Contents | Answers |
 | --- | --- | --- |
 | Core | Phase 1 reproductions; Phase 2 data with soundness check; encoder head-to-head with all four arms plus the combined arm and TRACED + Fixpoint (E25); one LLM same-base pair (Qwen2.5-Coder-7B against CodeI/O’s checkpoint) with format and execution controls, and Fixpoint on top of that checkpoint (E25); the downstream fine-tuning study (E22 to E24) on PrimeVul and the vulnerable-versus-patched pairs for that same model; fact-family, `certain`-only and precision ablations; robustness suite; analyzer-artifact test | RQ1, RQ2, RQ4, RQ5, part of RQ8 |
-| Extension A | The other same-base pairs (LLaMA-3.1-8B, DeepSeek-Coder-V2-Lite, SemCoder’s base) | RQ1 and RQ2 across families |
+| Extension A | The other same-base pairs (LLaMA-3.1-8B, DeepSeek-Coder-V2-Lite, SemCoder’s base), each with Fixpoint on top of the released checkpoint (E25) | RQ1 and RQ2 across families |
 | Extension B | Probing, consistency and calibration studies | RQ3, RQ7 |
 | Extension C | Generalization by depth, size and language; data-scale curves; training-format ablations | RQ6, rest of RQ8 |
 | Extension D | SWE-bench and agent behavior analysis | RQ9 |
@@ -118,7 +118,7 @@ The pipeline from C code to trainable tasks works end to end locally; what is mi
 - **Data scale.** 3,060 tasks from 15 projects is enough for an RL probe, far too little for pretraining an encoder or mid-training an LLM.
 - **ReVeal gap** of 3 to 5 F1 points, partly from the carved-out validation split.
 - **POJ-104** not reproduced yet (needs more than 8 GB of GPU memory).
-- **TRACED’s execution-estimation task** (path and value prediction on CodeNet) is not in its release; it must be regenerated with TRACED’s work-in-progress tracer or dropped.
+- **TRACED’s execution-estimation task** (path and value prediction on CodeNet) is not in its release; it is regenerated with our TRACED-compatible gdb collector (K2) and always reported.
 - **LiveCodeBench code execution** crashes for every Qwen model in the upstream harness.
 - **No real training step yet**: prime-rl needs at least 2 GPUs; the training image is not built.
 
@@ -300,7 +300,7 @@ The claim “static facts help” needs Fixpoint > UniXcoder + MLM. The claim �
 
 Where a published method released a checkpoint on the same base, that checkpoint is one more arm, evaluated through our harness: CodeI/O’s released models on Qwen2.5-Coder-7B, LLaMA-3.1-8B and DeepSeek-Coder-V2-Lite, and SemCoder on DeepSeek-Coder-6.7B-base. Each of these comparisons reports the base model’s published score, our reproduction, the published method’s checkpoint, Fixpoint, and the matched controls.
 
-**Published checkpoints + Fixpoint (E25).** Each released checkpoint above (SemCoder, CodeI/O, and any other released execution-trained checkpoint on a base we use) also gets the Fixpoint recipe on top, at the compute of the Fixpoint arm on that base. Its control continues the same checkpoint with format-control training for the same compute. Each is evaluated on every benchmark the method’s own paper reports, through our harness and reproduced first (fairness rule 2), plus our LLM evaluations. The claim “Fixpoint adds to method X” needs X + Fixpoint > X + format control, with a confidence interval excluding zero, on that method’s own benchmarks.
+**Published checkpoints + Fixpoint (E25).** Each released checkpoint above (SemCoder and CodeI/O; any further checkpoint is named in E25’s pre-registration before it runs) also gets the Fixpoint recipe on top, at the compute of the Fixpoint arm on that base. Its control continues the same checkpoint with format-control training for the same compute. Each is evaluated on every benchmark the method’s own paper reports, through our harness and reproduced first (fairness rule 2), plus our LLM evaluations. The claim “Fixpoint adds to method X” needs X + Fixpoint > X + format control, with a confidence interval excluding zero, on that method’s own benchmarks.
 
 On Qwen2.5-Coder-7B, [ExecVerify](https://arxiv.org/html/2603.11226v1) (RL with rewards checked against interpreter traces) is the strongest recent execution-RL method. Its reported numbers are reproduced first, and its recipe rerun at our compute budget serves as the execution control for Fixpoint RL.
 
@@ -497,7 +497,7 @@ The largest scientific risk is that facts the model can learn do not transfer; t
 | Constant-answer shortcut | Balanced families, majority baselines reported |
 | C training does not transfer to Python benchmarks | CRUXEval-X C++ and REval alongside CRUXEval; optional MOPSA Python facts |
 | Noisy vulnerability benchmarks (Devign, ReVeal) | Add PrimeVul; never lead with D2A, whose labels come from static analysis |
-| TRACED’s execution-estimation data unavailable | Regenerate with its tracer or drop the task, stated openly |
+| TRACED’s execution-estimation data unavailable | Regenerate with our TRACED-compatible collector (K2); if TRACED’s checkpoint misses its published numbers, report both and explain, stated openly |
 | Benchmark contamination | Decontamination filter, post-cutoff LiveCodeBench items, E13 |
 | Compute runs out | Encoder study first; LLM study at 1.7B before 4B |
 
