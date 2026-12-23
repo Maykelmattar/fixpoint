@@ -50,6 +50,30 @@ execution gets there", or "`*p` goes through the pointer `p`: needs what it can 
 questions with a reason per family, and drops programs with an unmodelled `scanf` conversion (status
 `unmodelled_scanf`). The data card lists the questions dropped per family and rule.
 
+Rebuilt on 2026-12-23 into `data/p2/tasks`; the build with the old rules is kept next to it in `data/p2/tasks-old-rules`
+for comparison:
+
+| | old rules | these rules |
+|---|---|---|
+| programs used | 117,145 | 117,026 (119 dropped for `unmodelled_scanf`) |
+| tasks | 3,858,088 | 3,263,681 |
+| `dependencies` majority answer | 83.0% (`[]`) | 20.4% |
+| `pointer_targets` majority answer | 12.4% | 7.0% |
+
+About 1.7M candidate questions were dropped before the cap. The largest groups:
+
+| family | rule | questions |
+|---|---|---|
+| reachability | `always_runs` | 566,385 |
+| reachability | `same_fact_as_another` | 414,301 |
+| pointer_targets | `names_its_array` | 327,223 |
+| value_range | `counter_at_its_for` | 170,166 |
+| dependencies | `constant_result` | 105,925 |
+
+167 questions the parser could not read are counted as `unparsed`. `value_range` (1.71M) and `runtime_error` (1.43M)
+now make up most of the tasks. `branch` (11,700) and `reachability` (3,375) stay small, because almost every line and
+branch of an accepted program can run, and the 60% balance cap removes most of them.
+
 ### Eval v2
 
 `scripts/p2/eval_v2.py` writes `tasks/eval_v2.jsonl` and `tasks/eval_v2.report.json`:
