@@ -5,7 +5,9 @@
 # Budget (K5): 1,190 optimizer steps at effective batch 1,024 (4 per device x 2 GPUs x 128), unpacked programs,
 # max length 1,024. The same layout for every arm, so both see the same batches in the same order. 4 per device,
 # not TRACED's 8: a batch padded to 1,024 tokens at 8 needs about 16 GB, more than a T4 has.
-#   PROBE=1 ... only measures peak GPU memory and seconds per micro-batch at 4 x 1,024 tokens, then exits.
+#   PROBE=1 ... the real two-GPU launch for 4 optimizer steps (TRACED's loop also steps at micro-batch 0, so
+#               3 x 128 micro-batches) on synthetic programs that all fill 1,024 tokens:
+#               peak GPU memory (nvidia-smi) and seconds per optimizer step, DDP all-reduce included.
 # One run fits one session. There is no resume: TRACED's step resume skips micro-batches but counts them as
 # optimizer steps, and its epoch resume restarts the step count, so with accumulation both would change the budget.
 # A run that is cut is rerun from the start.
@@ -35,32 +37,6 @@ fi
 stamp env
 bash code-bench/scripts/setup_envs.sh traced
 py=$(conda run -n traced which python)
-if [[ ${PROBE:-0} == 1 ]]; then
-  "$py" - <<'PY'
-import sys, time, torch
-sys.path[:0] = ["scripts/p3", "code-bench/third_party/TRACED_ICSE_24"]
-sys.argv = ["probe"]
-import pretrain
-model = pretrain.FixpointModel.from_pretrained("microsoft/unixcoder-base-nine", num_abs_value=len(pretrain.ABS_VALUE)).cuda()
-opt = torch.optim.AdamW(model.parameters(), lr=2e-5)
-scaler = torch.cuda.amp.GradScaler()
-b, n = 4, 1024
-def labels(k):
-    return torch.randint(0, k, (b, n)).cuda()
-times = []
-for i in range(6):
-    torch.cuda.synchronize(); t = time.time()
-    with torch.autocast("cuda", dtype=torch.float16):
-        out = model(input_ids=torch.randint(5, 50000, (b, n)).cuda(), attention_mask=torch.ones(b, n, dtype=torch.long).cuda(),
-                    mlm_labels=labels(50000), var_type_labels=labels(3), value_type_labels=labels(6),
-                    abs_value_labels=labels(len(pretrain.ABS_VALUE)), reach_labels=labels(2), branch_labels=labels(4), rte_labels=labels(2))
-    scaler.scale(out[0]).backward(); scaler.step(opt); scaler.update(); opt.zero_grad()
-    torch.cuda.synchronize(); times.append(time.time() - t)
-print(f"PROBE peak_gb={torch.cuda.max_memory_allocated() / 2**30:.2f} of {torch.cuda.get_device_properties(0).total_memory / 2**30:.2f}"
-      f" sec_per_microbatch_at_1024={sum(times[2:]) / len(times[2:]):.3f}")
-PY
-  exit $?
-fi
 
 case $ARM in
   fixpoint) weights=() ;;
@@ -70,6 +46,29 @@ case $ARM in
 esac
 [[ $LR == 2e-5 || $LR == 5e-5 ]] || { echo "LR: 2e-5 or 5e-5 (K5 grid)" >&2; exit 2; }
 out=/kaggle/working/p3/$ARM-lr$LR
+steps=1190
+if [[ ${PROBE:-0} == 1 ]]; then
+  # Every program is ~1,100 words, so every batch is cut at 1,024 tokens: the worst case for memory and time.
+  DATA=/tmp/probe_data; out=/kaggle/working/p3/probe; steps=4; mkdir -p "$DATA"
+  "$py" - "$DATA" <<'PY'
+import json, random, sys
+random.seed(0)
+lines = [" ".join(["x", "=", "y", "+", "1", ";"] * 183) for _ in range(1)]
+with open(f"{sys.argv[1]}/train.json", "w") as tr, open(f"{sys.argv[1]}/valid.json", "w") as va:
+    for i in range(1100):
+        words = lines[0].split()
+        n = len(words)
+        def seq(choices):
+            return " ".join(random.choice(choices) if k % 6 == 0 else "##" for k in range(n))
+        row = {"entry_variables": "", "src_seq": lines[0],
+               "var_type_seq": seq(["basic_type", "pointer"]), "value_type_seq": seq(["int", "double"]),
+               "abstract_value_seq": seq(["POSITIVE", "ZERO"]), "reach_seq": seq(["REACHABLE", "UNREACHABLE"]),
+               "branch_seq": seq(["BOTH", "ONLY_TRUE"]), "rte_seq": seq(["PROVED", "MAY_FAIL"])}
+        (va if i < 64 else tr).write(json.dumps(row) + "\n")
+PY
+  (while sleep 2; do nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits; done) > /tmp/gpu_mem.txt &
+  memwatch=$!
+fi
 mkdir -p "$out"
 stamp "pretrain $ARM lr=$LR"
 set +e  # keep going after a failed run, to list what was saved
@@ -77,12 +76,19 @@ set +e  # keep going after a failed run, to list what was saved
   --model_name_or_path microsoft/unixcoder-base-nine \
   --train_file "$DATA/train.json" --validation_file "$DATA/valid.json" --output_dir "$out" \
   --per_device_train_batch_size 4 --per_device_eval_batch_size 4 --gradient_accumulation_steps 128 \
-  --max_train_steps 1190 --learning_rate "$LR" --max_seq_length 1024 --seed 42 \
+  --max_train_steps "$steps" --learning_rate "$LR" --max_seq_length 1024 --seed 42 \
   --loss_logging_steps 10 --cache_dir /tmp/cache --preprocessing_num_workers 4 \
   "${weights[@]}" 2>&1 | tr '\r' '\n' | tee "$out/train.log" | grep -v "it/s\]\|s/it\]"
 # tqdm redraws with \r, so the log lines share a line with the bar until tr splits them; the full log is kept.
 status=${PIPESTATUS[0]}
 set -e
 stamp "done status=$status"
+if [[ ${PROBE:-0} == 1 ]]; then
+  kill "$memwatch" 2>/dev/null || true
+  echo "PROBE peak_gpu_mib=$(sort -n /tmp/gpu_mem.txt | tail -1) of $(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)"
+  echo "PROBE steps=$steps elapsed_s=$(( $(date +%s) - start )) (includes setup; step times are in train.log)"
+  # seconds per optimizer step = (time of "Running evaluation" - time of "Running training") / 3
+  grep -E "Running training|Running evaluation|Total optimization|eval_loss|Error|out of memory" "$out/train.log" | head -20
+fi
 ls -la "$out"
 exit "$status"
