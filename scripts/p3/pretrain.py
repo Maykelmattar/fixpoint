@@ -144,11 +144,22 @@ def process(args, tokenizer, examples):
 
 
 class Collator(DataCollatorForTraced):
+    """TRACED's collator pads attention_mask and every label sequence with the pad token id (1). Its packed blocks
+    are nearly all full, so little is padded there. With one program per sequence (K5), the model would attend to
+    padding and the heads would learn class 1 on it. Here input_ids are padded with the pad id, attention_mask with
+    0 and labels with -100. MLM masking is TRACED's (DataCollatorForLanguageModeling), which never masks padding."""
+
     def torch_call(self, examples):
-        batch = super().torch_call(examples)
-        for name in ("reach_labels", "branch_labels", "rte_labels"):  # padded with -100, not TRACED's pad id
-            longest = max(len(e[name]) for e in examples)
-            batch[name] = torch.tensor([e[name] + [-100] * (longest - len(e[name])) for e in examples])
+        longest = max(len(e["input_ids"]) for e in examples)
+
+        def pad(name, value):
+            return torch.tensor([list(e[name]) + [value] * (longest - len(e[name])) for e in examples])
+
+        batch = {"input_ids": pad("input_ids", self.tokenizer.pad_token_id), "attention_mask": pad("attention_mask", 0),
+                 "abs_value_labels": pad("abstract_value_labels", -100)}
+        for name in ("var_type_labels", "value_type_labels", "reach_labels", "branch_labels", "rte_labels"):
+            batch[name] = pad(name, -100)
+        batch["input_ids"], batch["mlm_labels"] = self.torch_mask_tokens(batch["input_ids"])
         return batch
 
 
