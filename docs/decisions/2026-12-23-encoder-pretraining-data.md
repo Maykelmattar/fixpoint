@@ -103,8 +103,10 @@ The budget follows K5 (decision of 2026-12-19), not TRACED's packed count:
 - 1,190 optimizer steps at effective batch 1,024, max length 1,024;
 - the learning rate picked from {2e-5, 5e-5} by a validation rule fixed in the pre-registration.
 
-`scripts/kaggle/pretrain_job.sh` runs one arm at one rate in one Kaggle session: 8 per device x 2 T4 x 64
-accumulation, the same layout for every arm. It does not resume, because TRACED's step resume miscounts under
+`scripts/kaggle/pretrain_job.sh` runs one arm at one rate in one Kaggle session: 4 per device x 2 T4 x 128
+accumulation, the same layout for every arm. That is half of TRACED's per-device 8: a batch padded to 1,024 tokens
+at 8 needs about 16 GB, more than a T4 has. K5 allows any layout that gives 1,024. `PROBE=1` measures the peak
+memory and the speed before the first run. The full training log is kept in the run's output (`train.log`). It does not resume, because TRACED's step resume miscounts under
 accumulation and its epoch resume restarts the step count. A cut run is rerun from the start.
 
 A CPU test on Kaggle (24 programs, 2 steps, `inverse_sqrt`) ran TRACED's environment end to end:

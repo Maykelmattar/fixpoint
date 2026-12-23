@@ -127,10 +127,11 @@ share the kernel with ours; `scripts/kaggle/fetch.sh <owner>/<kernel>` then read
 ### Encoder pretraining (Phase 3, E2/E3)
 
 Each of the four pretraining runs (`fixpoint` and `mlm`, each at learning rate 2e-5 and 5e-5) is one Kaggle
-session. A run uses K5's budget and the fixed 8 x 2 x 64 layout (`scripts/kaggle/pretrain_job.sh`), and must fit
+session. A run uses K5's budget and the fixed 4 x 2 x 128 layout (`scripts/kaggle/pretrain_job.sh`), and must fit
 in 12 hours, because there is no resume.
 
 ```bash
+PROBE=1 scripts/kaggle/push_pretrain.sh fixpoint 2e-5  # first: peak GPU memory and seconds per micro-batch
 scripts/kaggle/upload_data.sh data/p3/encoder        # private dataset fixpoint-p3-encoder, or a new version
 scripts/kaggle/push_pretrain.sh fixpoint 2e-5        # also: fixpoint 5e-5, mlm 2e-5, mlm 5e-5
 kaggle kernels output <user>/fixpoint-p3-fixpoint-2em5 -p runs/p3/
