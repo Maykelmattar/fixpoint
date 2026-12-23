@@ -123,3 +123,17 @@ The 2026-12-23 smoke session ran two D2A runs in parallel in 24 minutes, so the 
 57 session-hours. The three PrimeVul runs (10 epochs over 175k functions) do not fit a 12-hour session.
 A collaborator can run a session on their own account, from the `kernel.py` that `NO_PUSH=1 scripts/kaggle/push.sh` writes, and
 share the kernel with ours; `scripts/kaggle/fetch.sh <owner>/<kernel>` then reads it.
+
+### Encoder pretraining (Phase 3, E2/E3)
+
+Each of the four pretraining runs (`fixpoint` and `mlm`, each at learning rate 2e-5 and 5e-5) is one Kaggle
+session. A run uses K5's budget and the fixed 8 x 2 x 64 layout (`scripts/kaggle/pretrain_job.sh`), and must fit
+in 12 hours, because there is no resume.
+
+```bash
+scripts/kaggle/upload_data.sh data/p3/encoder        # private dataset fixpoint-p3-encoder, or a new version
+scripts/kaggle/push_pretrain.sh fixpoint 2e-5        # also: fixpoint 5e-5, mlm 2e-5, mlm 5e-5
+kaggle kernels output <user>/fixpoint-p3-fixpoint-2em5 -p runs/p3/
+```
+
+The pre-registration (`docs/preregistration/E2.md`) must be committed before the first of these runs.
