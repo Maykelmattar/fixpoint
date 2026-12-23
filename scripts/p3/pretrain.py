@@ -32,7 +32,6 @@ sys.path.insert(0, str(TRACED))
 import torch  # noqa: E402
 from torch import nn  # noqa: E402
 from torch.nn import CrossEntropyLoss  # noqa: E402
-from transformers.data.data_collator import _torch_collate_batch  # noqa: E402
 
 import run_pretrain_traced as traced  # noqa: E402
 from modeling import TracedModel  # noqa: E402
