@@ -72,7 +72,7 @@ About 1.7M candidate questions were dropped before the cap. The largest groups:
 
 167 questions the parser could not read are counted as `unparsed`. `value_range` (1.71M) and `runtime_error` (1.43M)
 now make up most of the tasks. `branch` (11,700) and `reachability` (3,375) stay small, because almost every line and
-branch of an accepted program can run, and the 60% balance cap removes most of them.
+branch of an accepted program can run: the `always_runs` and `same_fact_as_another` rules shrink the pool, and the 60% balance cap removes most of the rest.
 
 ### Eval v2
 
