@@ -164,7 +164,9 @@ class Collator(DataCollatorForTraced):
 
 
 def class_weights(train_file: Path, mode: str) -> dict:
-    """Per-class loss weights for the line heads from the training labels: none, or 1/sqrt(frequency) (mean 1)."""
+    """Per-class loss weights for the line heads from the training labels: none, or 1/sqrt(frequency), normalized
+    to mean 1 over the classes seen. A class absent from training gets weight 1, so an evaluation batch holding only
+    that class gives a finite loss instead of 0/0."""
     if mode == "none":
         return {}
     import json
@@ -178,9 +180,9 @@ def class_weights(train_file: Path, mode: str) -> dict:
                         counts[name][classes[label]] += 1
     out = {}
     for name, c in counts.items():
-        w = [1 / math.sqrt(n) if n else 0.0 for n in c]
-        mean = sum(w) / sum(1 for n in c if n)
-        out[name] = torch.tensor([x / mean for x in w])
+        seen = [1 / math.sqrt(n) for n in c if n]
+        mean = sum(seen) / len(seen) if seen else 1.0
+        out[name] = torch.tensor([(1 / math.sqrt(n)) / mean if n else 1.0 for n in c])
     return out
 
 
@@ -196,7 +198,8 @@ def main() -> None:
     sys.argv = [sys.argv[0]] + rest
     SETTINGS["weights"] = {name: getattr(mine, f"{name}_weight") for name in LINE_HEADS}
     SETTINGS["pack"] = mine.pack
-    train_file = next((rest[i + 1] for i, a in enumerate(rest) if a == "--train_file"), None)
+    train_file = next((a.split("=", 1)[1] if "=" in a else rest[i + 1] for i, a in enumerate(rest)
+                       if a == "--train_file" or a.startswith("--train_file=")), None)
     if train_file:
         SETTINGS["class_weights"] = class_weights(Path(train_file), mine.line_class_weights)
     traced.TracedModel = FixpointModel
