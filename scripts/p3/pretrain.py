@@ -46,7 +46,7 @@ LINE_HEADS = {
     "branch": {"BOTH": 0, "ONLY_TRUE": 1, "ONLY_FALSE": 2, "NEITHER": 3},
     "rte": {"PROVED": 0, "MAY_FAIL": 1},
 }
-SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}, "pack": False}
+SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}, "pack": False, "accumulation": 1}
 
 
 def head_loss(logits, labels, weight=None):
@@ -186,6 +186,42 @@ def class_weights(train_file: Path, mode: str) -> dict:
     return out
 
 
+class SyncAtStepAccelerator(traced.Accelerator):
+    """TRACED's loop calls accelerator.backward on every micro-batch with no `no_sync`, so DDP all-reduces about
+    500 MB of gradients on each of the 128 micro-batches of an optimizer step. This skips the reduction except on
+    the micro-batches where TRACED's loop then steps the optimizer, `step % accumulation == 0 or step == last`
+    (run_pretrain_traced.py:279). Gradients accumulate locally in between and the next synced backward averages the
+    sum, so the update is the same as before (averaging is linear) and only the communication changes. It is the
+    same for every arm."""
+
+    def prepare(self, *args):
+        out = super().prepare(*args)
+        if self.num_processes > 1 and len(out) == 5 and hasattr(out[0], "require_backward_grad_sync"):
+            model, train_loader, accumulation = out[0], out[2], SETTINGS["accumulation"]
+            last, state = len(train_loader) - 1, {"step": 0}
+
+            def hook(module, inputs):
+                if module.training and torch.is_grad_enabled():  # training forwards only, in loop order
+                    step = state["step"]
+                    module.require_backward_grad_sync = step % accumulation == 0 or step == last
+                    state["step"] = 0 if step == last else step + 1
+                else:
+                    module.require_backward_grad_sync = True
+
+            model.register_forward_pre_hook(hook)
+        return out
+
+
+def option(rest: list, name: str):
+    """The value of --name in TRACED's own arguments, given as `--name value` or `--name=value`."""
+    for i, a in enumerate(rest):
+        if a == name and i + 1 < len(rest):
+            return rest[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
 def main() -> None:
     own = argparse.ArgumentParser(add_help=False)
     for name in LINE_HEADS:
@@ -198,14 +234,15 @@ def main() -> None:
     sys.argv = [sys.argv[0]] + rest
     SETTINGS["weights"] = {name: getattr(mine, f"{name}_weight") for name in LINE_HEADS}
     SETTINGS["pack"] = mine.pack
-    train_file = next((a.split("=", 1)[1] if "=" in a else rest[i + 1] for i, a in enumerate(rest)
-                       if a == "--train_file" or a.startswith("--train_file=")), None)
+    train_file = option(rest, "--train_file")
+    SETTINGS["accumulation"] = int(option(rest, "--gradient_accumulation_steps") or 1)
     if train_file:
         SETTINGS["class_weights"] = class_weights(Path(train_file), mine.line_class_weights)
     traced.TracedModel = FixpointModel
     traced.process_quantized_value = process
     traced.DataCollatorForTraced = Collator
     traced.QUANTIZED_VALUE = ABS_VALUE
+    traced.Accelerator = SyncAtStepAccelerator
     traced.main()
 
 
