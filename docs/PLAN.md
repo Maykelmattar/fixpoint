@@ -52,7 +52,7 @@ Before any result, each benchmark is assigned to one class in `docs/preregistrat
 | RQ | Question | Pre-registered prediction | Experiments |
 | --- | --- | --- | --- |
 | RQ1 Effectiveness | Does training on static facts improve code understanding over the same model with matched controls? | Yes on all-or-some-executions tasks, for both the encoder and the LLM | E2, E7 |
-| RQ2 Complementarity | Which signal helps which task, and does combining them help more? | Static facts win on all-or-some-executions tasks, execution wins on input-specific tasks, the combination is at least as good as the better one on each | E3, E9, E14 |
+| RQ2 Complementarity | Which signal helps which task, and does combining them help more? | Static facts win on all-or-some-executions tasks, execution wins on input-specific tasks, the combination is at least as good as the better one on each, and Fixpoint on top of an execution-trained model improves it on all-or-some-executions tasks without losing its input-specific skills | E3, E9, E14, E25 |
 | RQ3 What is learned | Do internal representations encode program semantics after training? | Linear probes on hidden states decode value ranges, reachability and branch feasibility better than for the base model and the controls | E15 |
 | RQ4 Semantics or analyzer artifacts | Does the model learn what programs do, or what the analyzer says, including its false alarms? | Trained on all facts, it copies a measurable share of Eva’s false alarms; `certain`-only training copies fewer | E16 |
 | RQ5 Robustness | Are predictions stable under changes that keep meaning, and do they change under changes that alter it? | Fixpoint is more invariant to meaning-preserving edits and more sensitive to meaning-changing edits than the base and the execution control | E17 |
@@ -68,7 +68,7 @@ The core is a complete paper on its own; extensions add depth without blocking i
 
 | Part | Contents | Answers |
 | --- | --- | --- |
-| Core | Phase 1 reproductions; Phase 2 data with soundness check; encoder head-to-head with all four arms plus the combined arm; one LLM same-base pair (Qwen2.5-Coder-7B against CodeI/O’s checkpoint) with format and execution controls; the downstream fine-tuning study (E22 to E24) on PrimeVul and the vulnerable-versus-patched pairs for that same model; fact-family, `certain`-only and precision ablations; robustness suite; analyzer-artifact test | RQ1, RQ2, RQ4, RQ5, part of RQ8 |
+| Core | Phase 1 reproductions; Phase 2 data with soundness check; encoder head-to-head with all four arms plus the combined arm and TRACED + Fixpoint (E25); one LLM same-base pair (Qwen2.5-Coder-7B against CodeI/O’s checkpoint) with format and execution controls, and Fixpoint on top of that checkpoint (E25); the downstream fine-tuning study (E22 to E24) on PrimeVul and the vulnerable-versus-patched pairs for that same model; fact-family, `certain`-only and precision ablations; robustness suite; analyzer-artifact test | RQ1, RQ2, RQ4, RQ5, part of RQ8 |
 | Extension A | The other same-base pairs (LLaMA-3.1-8B, DeepSeek-Coder-V2-Lite, SemCoder’s base) | RQ1 and RQ2 across families |
 | Extension B | Probing, consistency and calibration studies | RQ3, RQ7 |
 | Extension C | Generalization by depth, size and language; data-scale curves; training-format ablations | RQ6, rest of RQ8 |
@@ -153,7 +153,7 @@ Two suites, one per regime, all run with their authors’ code, prompts and scor
 | Vulnerability detection | CodeXGLUE Devign | Accuracy | 65.3 | 65.9 | Reproduced |
 | Vulnerability detection | ReVeal | F1 | 47.4 | 50.4 | Reproduced with a 3 to 5 point gap |
 | Vulnerability detection | D2A | Accuracy | 61.2 | 62.1 | Reproduced |
-| Execution estimation | CodeNet paths and values | Exact match per path, per value | TRACED Tables | TRACED Tables | Data not released; regenerate or drop |
+| Execution estimation | CodeNet paths and values | Exact match per path, per value | TRACED Tables | TRACED Tables | Data not released; regenerated with our TRACED-compatible tracer (K2) and always reported |
 | Vulnerability detection, realistic | [PrimeVul](https://arxiv.org/abs/2403.18624) | Pairwise accuracy, F1, VD-S | Not in TRACED | Not in TRACED | To add (Devign and ReVeal have noisy labels and train/test duplication) |
 
 D2A’s labels themselves come from differential static analysis (Infer), so a gain there is partly expected. Report it, but do not lead with it.
@@ -193,7 +193,7 @@ No Fixpoint result is reported until every baseline it is compared against repro
 | Devign, ReVeal, D2A, 3 seeds each | Paper numbers above | Already within 1.5 points for Devign and D2A on one seed |
 | ReVeal gap | Close or explain | Try training on the full train split with TRACED’s selection rule; report both our carved split and the full-train variant |
 | CodeBERT and GraphCodeBERT on the 4 tasks | CodeXGLUE and TRACED-reported numbers | GraphCodeBERT is the syntactic-structure control |
-| Execution estimation | TRACED’s reported path and value accuracy | Regenerate CodeNet traces with TRACED’s tracer; if it cannot reproduce within tolerance, drop the task and say so |
+| Execution estimation | TRACED’s reported path and value accuracy | Regenerate CodeNet traces and TRACED’s path and value tasks with the K2 collector, and run the task on every encoder arm. If TRACED’s checkpoint misses its published numbers beyond tolerance, report both and explain the difference (fairness rule 2); the task is never dropped |
 | PrimeVul | Paper’s reported numbers for UniXcoder-size models | New addition; use the authors’ release and metrics |
 | CRUXEval, EvalPlus | Official leaderboard entry for each base model used | EvalPlus already matches (66.5 HumanEval+) |
 | LiveCodeBench code execution | Official leaderboard entry | Patch the Qwen prompt branch (document it) or pick a supported base |
@@ -283,6 +283,8 @@ The central comparisons hold model, data and compute fixed and change only the t
 
 The claim “static facts help” needs Fixpoint > UniXcoder + MLM. The claim “static facts are competitive with execution” needs Fixpoint ≥ TRACED. TRACED was pretrained on different code, so add, if time allows, a fifth arm: TRACED’s objectives on our corpus with traces from CodeNet inputs.
 
+**TRACED + Fixpoint arm (E25).** Start from TRACED’s released checkpoint and continue pretraining with Fixpoint’s objectives for the Fixpoint-UniXcoder budget. Its control continues the same checkpoint with MLM on the same C code for the same steps. Both, and TRACED as released, are fine-tuned with TRACED’s scripts on every TRACED task, execution estimation included. The claim “static facts add to execution” needs TRACED + Fixpoint > TRACED + MLM; execution estimation shows whether TRACED keeps its execution skills.
+
 **PDBERT-style arm.** Same initialization and budget, trained only on our dependency facts (From/Inout) as control- and data-dependence objectives. Fixpoint must beat it to show that value ranges, reachability and proofs add something beyond dependencies, the closest prior static signal with positive transfer.
 
 **LLM regime: the arms**
@@ -297,6 +299,8 @@ The claim “static facts help” needs Fixpoint > UniXcoder + MLM. The claim �
 | Fixpoint SFT + RL | Both | Full recipe |
 
 Where a published method released a checkpoint on the same base, that checkpoint is one more arm, evaluated through our harness: CodeI/O’s released models on Qwen2.5-Coder-7B, LLaMA-3.1-8B and DeepSeek-Coder-V2-Lite, and SemCoder on DeepSeek-Coder-6.7B-base. Each of these comparisons reports the base model’s published score, our reproduction, the published method’s checkpoint, Fixpoint, and the matched controls.
+
+**Published checkpoints + Fixpoint (E25).** Each released checkpoint above (SemCoder, CodeI/O, and any other released execution-trained checkpoint on a base we use) also gets the Fixpoint recipe on top, at the compute of the Fixpoint arm on that base. Its control continues the same checkpoint with format-control training for the same compute. Each is evaluated on every benchmark the method’s own paper reports, through our harness and reproduced first (fairness rule 2), plus our LLM evaluations. The claim “Fixpoint adds to method X” needs X + Fixpoint > X + format control, with a confidence interval excluding zero, on that method’s own benchmarks.
 
 On Qwen2.5-Coder-7B, [ExecVerify](https://arxiv.org/html/2603.11226v1) (RL with rewards checked against interpreter traces) is the strongest recent execution-RL method. Its reported numbers are reproduced first, and its recipe rerun at our compute budget serves as the execution control for Fixpoint RL.
 
@@ -404,14 +408,14 @@ BigVul is reported only if needed for comparison with older numbers, flagged as 
 
 ## Experiment matrix
 
-Each experiment answers one question against a named control; core experiments (E0 to E9, E14, E16, E17, and E22 to E24 for one model) run first, the rest belong to the extensions.
+Each experiment answers one question against a named control; core experiments (E0 to E9, E14, E16, E17, E22 to E24 for one model, and E25 on TRACED and one released LLM checkpoint) run first, the rest belong to the extensions.
 
 | ID | Question | Compares | Primary metric |
 | --- | --- | --- | --- |
 | E0 | Does our harness reproduce published numbers? | Phase 1 work items | Within tolerance |
 | E1 | Are our facts sound and how precise? | Eva ranges versus observed values on executed CodeNet programs | Violation count (must be 0), range width ratio |
 | E2 | Do static facts help an encoder? | Fixpoint-UniXcoder versus UniXcoder + MLM versus UniXcoder | POJ-104 MAP@R, Devign Acc, ReVeal F1, D2A Acc, PrimeVul |
-| E3 | Are static facts competitive with execution? | Fixpoint-UniXcoder versus TRACED | Same, plus execution estimation if regenerated |
+| E3 | Are static facts competitive with execution? | Fixpoint-UniXcoder versus TRACED | Same, plus execution estimation (path and value exact match) |
 | E4 | Which facts transfer? | Leave-one-family-out | Drop per task |
 | E5 | Do proofs matter more than possibilities? | `certain`-only versus all facts | Same |
 | E6 | Does analyzer precision matter? | Precision levels | Same |
@@ -433,6 +437,7 @@ Each experiment answers one question against a named control; core experiments (
 | E22 | Does Fixpoint training improve task fine-tuning? | Same LLM, six Stage A arms, identical Stage B on PrimeVul, Devign, ReVeal, D2A, POJ-104 | Each benchmark’s official metric; McNemar and paired bootstrap |
 | E23 | Does it help more when task data is scarce? | E22 with 1%, 10%, 100% of each train split | Gain over the none arm per data fraction |
 | E24 | Are fine-tuned models more robust, and does fine-tuning keep the semantics? | Vulnerable-versus-patched pairs, E17 suite and E15 probes before and after Stage B | Pair accuracy, invariance and sensitivity rates, probe accuracy |
+| E25 | Does Fixpoint add to existing methods? | Each released execution-trained checkpoint (TRACED; SemCoder; CodeI/O) + Fixpoint versus the same checkpoint + matched control (MLM or format control) versus the checkpoint as released, same compute | Every benchmark the method’s own paper reports, plus the E2 or E7 metrics |
 
 ## Evaluation rules
 
@@ -474,8 +479,8 @@ The encoder regime comes first: it is cheap, directly comparable with TRACED, an
 2. **M1, reproduction (Phase 1).** POJ-104, 3 seeds on all TRACED tasks, CodeBERT and GraphCodeBERT, PrimeVul, LLM leaderboard checks, SemCoder check. Gate: Phase 1 exit gate; harness frozen.
 3. **M2, data at scale (Phase 2).** CodeNet C and library extraction, decontamination, balancing, soundness spot check (E1). Gate: Phase 2 exit gate.
 4. **M3, encoder study.** Pretrain Fixpoint-UniXcoder and UniXcoder + MLM; run E2 and E3. **Decision point:** if Fixpoint does not beat UniXcoder + MLM, run E4 to E6 to find out why before any LLM work, and consider pivoting the paper to the analysis of why static facts do not transfer.
-5. **M4, encoder ablations, combined arm and behavior studies (E14, E16, E17 on the encoder).** E4 to E6.
-6. **M5, LLM study.** Ablations on Qwen3-1.7B with balanced tasks (E7 to E10), then the same-base comparisons with the released CodeI/O and SemCoder checkpoints at 7 to 8B. Gate: Fixpoint beats the format control on CRUXEval or REval with a confidence interval excluding zero.
+5. **M4, encoder ablations, combined arm and behavior studies (E14, E16, E17 on the encoder).** E4 to E6, and TRACED + Fixpoint (E25).
+6. **M5, LLM study.** Ablations on Qwen3-1.7B with balanced tasks (E7 to E10), then the same-base comparisons with the released CodeI/O and SemCoder checkpoints at 7 to 8B, and Fixpoint on top of them (E25). Gate: Fixpoint beats the format control on CRUXEval or REval with a confidence interval excluding zero.
 7. **M6, scale and real tasks.** E12 at 4B, then E11 (SWE-bench, PrimeVul) on the best arm, and E13.
 8. **M7, write-up.** Paper with all arms, controls, negative results and the released data card.
 
@@ -504,7 +509,7 @@ The largest scientific risk is that facts the model can learn do not transfer; t
 - Data: as much public code as the scaling study needs; benchmark train splits only for their own fine-tuning step; benchmark test data never in training (fairness rule 5).
 - Base LLMs: Qwen3-1.7B for development, then same-base pairs with CodeI/O and SemCoder at 7 to 8B. LiveCodeBench’s Qwen prompt gets a documented patch; the LLaMA and DeepSeek bases do not need it.
 - Python facts through MOPSA: a follow-up paper, not this one.
-- TRACED data: we do not contact the authors. ReVeal is reported with our carved validation split and a full-train variant; execution estimation is regenerated with TRACED’s tracer or dropped, stated openly.
+- TRACED data: we do not contact the authors. ReVeal is reported with our carved validation split and a full-train variant; execution estimation is regenerated with our TRACED-compatible tracer and always reported, with TRACED’s published numbers next to ours.
 
 **Still open**
 

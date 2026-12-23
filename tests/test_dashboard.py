@@ -529,11 +529,11 @@ def test_plan_index() -> None:
         ("milestones", "M", 0, 8),
         ("research_questions", "RQ", 1, 11),
         ("checks", "K", 1, 6),
-        ("experiments", "E", 0, 25),
+        ("experiments", "E", 0, 26),
     ]:
         assert [row["id"] for row in plan[key]] == [f"{prefix}{i}" for i in range(start, stop)]
     assert {e["id"] for e in plan["experiments"] if e["tag"] == "core"} == {
-        f"E{i}" for i in [*range(10), 14, 16, 17, 22, 23, 24]
+        f"E{i}" for i in [*range(10), 14, 16, 17, 22, 23, 24, 25]
     }
     targets = {row["id"]: row["published"] for row in plan["reproduction_targets"]}
     measured = yaml.safe_load((ROOT / "docs/reproductions.yaml").read_text())
