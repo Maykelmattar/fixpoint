@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Fixpoint-UniXcoder pretraining: TRACED's own pretraining script with three more objectives.
+
+Run in the `traced` env (Python 3.8, TRACED's pinned packages), with TRACED's arguments plus the ones below:
+
+    python scripts/p3/pretrain.py --model_name_or_path microsoft/unixcoder-base-nine \\
+        --train_file data/p3/encoder/train.jsonl --validation_file data/p3/encoder/valid.jsonl \\
+        --output_dir runs/p3/fixpoint-unixcoder --num_train_epochs 10 ... \\
+        [--reach_weight 1 --branch_weight 1 --rte_weight 1 --line_class_weights none]
+
+This imports TRACED's `run_pretrain_traced` and runs its `main()` unchanged: the same arguments, optimizer,
+schedule, accumulation, packing, evaluation and saving. The only things replaced are the ones that carry the
+signal:
+- the model: TracedModel plus three token heads for reach_seq, branch_seq and rte_seq;
+- the label processing: TRACED's, extended to the three sequences;
+- the collator;
+- the abstract value categories (scripts/p3/encoder_data.py).
+
+The first five outputs of the model are what TRACED's loop reads: the loss (now including the three heads), then
+the MLM, var type, value type and abstract value losses.
+"""
+
+import argparse
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TRACED = ROOT / "code-bench/third_party/TRACED_ICSE_24"
+sys.path.insert(0, str(TRACED))
+
+import torch  # noqa: E402
+from torch import nn  # noqa: E402
+from torch.nn import CrossEntropyLoss  # noqa: E402
+from transformers.data.data_collator import _torch_collate_batch  # noqa: E402
+
+import run_pretrain_traced as traced  # noqa: E402
+from modeling import TracedModel  # noqa: E402
+from utils.data_collator import DataCollatorForTraced  # noqa: E402
+from utils.utils import VALUE_TYPE, VAR_TYPE  # noqa: E402
+
+ABS_VALUE = {name: i for i, name in enumerate([
+    "UNKNOWN", "NULL", "NOT_NULL", "ALPHA", "NOT_ALPHA", "ZERO", "CONSTANT", "POSITIVE", "NEGATIVE", "NON_NEGATIVE",
+    "NON_POSITIVE", "BOTH_SIGNS", "UNBOUNDED", "TRUE", "FALSE", "NOT_REACHED"])}
+LINE_HEADS = {
+    "reach": {"REACHABLE": 0, "UNREACHABLE": 1},
+    "branch": {"BOTH": 0, "ONLY_TRUE": 1, "ONLY_FALSE": 2, "NEITHER": 3},
+    "rte": {"PROVED": 0, "MAY_FAIL": 1},
+}
+SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}}
+
+
+def head_loss(logits, labels, weight=None):
+    """Cross-entropy over labelled tokens; zero (with a gradient path) when a batch has none, instead of NaN."""
+    if labels is None:
+        return None
+    if not bool((labels != -100).any()):
+        return logits.sum() * 0.0
+    fct = CrossEntropyLoss(weight=weight.to(logits.device) if weight is not None else None)
+    return fct(logits.view(-1, logits.size(-1)), labels.view(-1))
+
+
+class FixpointModel(TracedModel):
+    def __init__(self, config, **kwargs):
+        super().__init__(config, **kwargs)
+        self.line_cls = nn.ModuleDict({name: nn.Linear(config.hidden_size, len(classes))
+                                       for name, classes in LINE_HEADS.items()})
+        self.post_init()
+
+    def forward(self, input_ids=None, attention_mask=None, mlm_labels=None, var_type_labels=None,
+                value_type_labels=None, abs_value_labels=None, reach_labels=None, branch_labels=None,
+                rte_labels=None, **kwargs):
+        hidden = self.roberta(input_ids, attention_mask=attention_mask)[0]
+        lm_scores = self.lm_head(hidden)
+        hidden = self.dropout(hidden)
+        logits = {"var_type": self.var_type_cls(hidden), "value_type": self.value_type_cls(hidden),
+                  "abs_value": self.abs_value_cls(hidden)}
+        logits.update({name: head(hidden) for name, head in self.line_cls.items()})
+        if mlm_labels is None:
+            return (lm_scores,) + tuple(logits.values())
+        mlm = CrossEntropyLoss()(lm_scores.view(-1, self.config.vocab_size), mlm_labels.view(-1))
+        losses = {"var_type": head_loss(logits["var_type"], var_type_labels),
+                  "value_type": head_loss(logits["value_type"], value_type_labels),
+                  "abs_value": head_loss(logits["abs_value"], abs_value_labels)}
+        for name, labels in (("reach", reach_labels), ("branch", branch_labels), ("rte", rte_labels)):
+            losses[name] = head_loss(logits[name], labels, SETTINGS["class_weights"].get(name))
+        loss = (self.w_mlm * mlm + self.w_var_type * losses["var_type"] + self.w_value_type * losses["value_type"]
+                + self.w_abs_value * losses["abs_value"]
+                + sum(SETTINGS["weights"][name] * losses[name] for name in LINE_HEADS))
+        return (loss, mlm, losses["var_type"], losses["value_type"], losses["abs_value"],
+                losses["reach"], losses["branch"], losses["rte"], lm_scores) + tuple(logits.values())
+
+
+KEYS = {"var_type_seq": VAR_TYPE, "value_type_seq": VALUE_TYPE, "abstract_value_seq": ABS_VALUE,
+        "reach_seq": LINE_HEADS["reach"], "branch_seq": LINE_HEADS["branch"], "rte_seq": LINE_HEADS["rte"]}
+FEATURES = {"var_type_seq": "var_type_labels", "value_type_seq": "value_type_labels",
+            "abstract_value_seq": "abstract_value_labels", "reach_seq": "reach_labels",
+            "branch_seq": "branch_labels", "rte_seq": "rte_labels"}
+
+
+def process(args, tokenizer, examples):
+    """TRACED's process_quantized_value for six label sequences: the same filter (on TRACED's three sequences),
+    word-to-token alignment by `Ġ`, entry variables in front, and packing into blocks of --max_seq_length."""
+    keep = [i for i in range(len(examples["src_seq"]))
+            if all(len(set(examples[k][i].split())) > 1 for k in ("var_type_seq", "value_type_seq", "abstract_value_seq"))]
+    tokenized = tokenizer([examples["src_seq"][i] for i in keep])
+    entries = tokenizer([examples["entry_variables"][i] for i in keep], truncation=True,
+                        max_length=args.max_input_value_length)
+    special = {tokenizer.pad_token_id, tokenizer.sep_token_id, tokenizer.cls_token_id, tokenizer.unk_token_id}
+    samples = []
+    for n, i in enumerate(keep):
+        words = {k: examples[k][i].split() for k in KEYS}
+        labels = {k: [] for k in KEYS}
+        word = 0
+        for token_id in tokenized["input_ids"][n]:
+            if token_id in special:
+                for k in KEYS:
+                    labels[k].append(-100)
+                continue
+            if tokenizer._convert_id_to_token(token_id).startswith("Ġ"):
+                word += 1
+            for k, classes in KEYS.items():
+                labels[k].append(-100 if words[k][word] == "##" else classes[words[k][word]])
+        pad = [-100] * len(entries["input_ids"][n])
+        samples.append({"input_ids": entries["input_ids"][n] + tokenized["input_ids"][n],
+                        "attention_mask": entries["attention_mask"][n] + tokenized["attention_mask"][n],
+                        **{FEATURES[k]: pad + labels[k] for k in KEYS}})
+    names = ["input_ids", "attention_mask"] + list(FEATURES.values())
+    features = {name: [] for name in names}
+    buffer = {name: [] for name in names}
+    for sample in samples:  # as TRACED: concatenate, and cut a block when the next sample would overflow it
+        if buffer["input_ids"] and len(buffer["input_ids"]) + len(sample["input_ids"]) > args.max_seq_length:
+            for name in names:
+                features[name].append(buffer[name][:args.max_seq_length])
+                buffer[name] = []
+        for name in names:
+            buffer[name] += sample[name]
+    if buffer["input_ids"]:
+        for name in names:
+            features[name].append(buffer[name][:args.max_seq_length])
+    return features
+
+
+class Collator(DataCollatorForTraced):
+    def torch_call(self, examples):
+        batch = super().torch_call(examples)
+        for name in ("reach_labels", "branch_labels", "rte_labels"):  # padded with -100, not TRACED's pad id
+            longest = max(len(e[name]) for e in examples)
+            batch[name] = torch.tensor([e[name] + [-100] * (longest - len(e[name])) for e in examples])
+        return batch
+
+
+def class_weights(train_file: Path, mode: str) -> dict:
+    """Per-class loss weights for the line heads from the training labels: none, or 1/sqrt(frequency) (mean 1)."""
+    if mode == "none":
+        return {}
+    import json
+    counts = {name: [0] * len(classes) for name, classes in LINE_HEADS.items()}
+    with open(train_file) as f:
+        for line in f:
+            row = json.loads(line)
+            for name, classes in LINE_HEADS.items():
+                for label in row[f"{name}_seq"].split():
+                    if label != "##":
+                        counts[name][classes[label]] += 1
+    out = {}
+    for name, c in counts.items():
+        w = [1 / math.sqrt(n) if n else 0.0 for n in c]
+        mean = sum(w) / sum(1 for n in c if n)
+        out[name] = torch.tensor([x / mean for x in w])
+    return out
+
+
+def main() -> None:
+    own = argparse.ArgumentParser(add_help=False)
+    for name in LINE_HEADS:
+        own.add_argument(f"--{name}_weight", type=float, default=1.0)
+    own.add_argument("--line_class_weights", choices=["none", "inverse_sqrt"], default="none")
+    mine, rest = own.parse_known_args()
+    sys.argv = [sys.argv[0]] + rest
+    SETTINGS["weights"] = {name: getattr(mine, f"{name}_weight") for name in LINE_HEADS}
+    train_file = next((rest[i + 1] for i, a in enumerate(rest) if a == "--train_file"), None)
+    if train_file:
+        SETTINGS["class_weights"] = class_weights(Path(train_file), mine.line_class_weights)
+    traced.TracedModel = FixpointModel
+    traced.process_quantized_value = process
+    traced.DataCollatorForTraced = Collator
+    traced.QUANTIZED_VALUE = ABS_VALUE
+    traced.main()
+
+
+if __name__ == "__main__":
+    main()
