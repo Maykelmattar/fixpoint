@@ -8,7 +8,7 @@ Requested by the project owner on 2026-12-23: compete with TRACED and the other 
   - The control is MLM on the same C code for the encoder, and format-control training for the LLMs.
   - Every arm is evaluated on every benchmark the method's own paper reports, through our harness and reproduced first (fairness rule 2).
   - The claim "static facts add to execution" needs X + Fixpoint > X + control.
-  - The core scope is TRACED plus one LLM checkpoint (CodeI/O on Qwen2.5-Coder-7B, the core LLM pair). The other checkpoints are part of M5.
+  - The core scope is TRACED plus one LLM checkpoint (CodeI/O on Qwen2.5-Coder-7B, the core LLM pair). The other checkpoints run in M5 as Extension A.
 - **Execution estimation is no longer "regenerate or drop".** It is regenerated with the K2 collector, our TRACED-compatible tracer, and reported for every encoder arm. If TRACED's checkpoint misses its published numbers, both numbers are shown and the difference is explained, as rule 2 requires for any baseline.
   - E25's pre-registration fixes a non-inferiority margin for "without losing its input-specific skills" (RQ2), and names any checkpoint beyond SemCoder and CodeI/O.
   - Execution estimation is also how E25 tells whether Fixpoint training erases TRACED's execution skills.
