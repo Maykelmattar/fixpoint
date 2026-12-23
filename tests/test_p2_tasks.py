@@ -5,9 +5,10 @@ import json
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
-from fixpoint import tasks
+from fixpoint import meaning, tasks
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/balance"
@@ -42,10 +43,14 @@ def test_build_matches_cli_and_applies_quality_controls(tmp_path):
     ub = alpha + [{**statement, "kind": "property", "property_kind": "initialization", "status": "Invalid or unreachable"}]
     stuck = alpha + [{**statement, "kind": "nonterm", "tool": "nonterm"}]
     dead = [{**f, "reachable": False} if f["kind"] == "statement" else f for f in beta]
+    bracket = tmp_path / "bracket.c"  # reads a line with %[^\n]: Frama-C's scanf model writes only its first char
+    bracket.write_text('#include <stdio.h>\nint main(void){char s[9]; scanf("%8[^\\n]", s); return s[1];}\n')
+    scanf = [{**f, "path": str(bracket)} if f.get("path") else f for f in beta]
     facts_root = tmp_path / "facts"
     rows = [place(facts_root, "p1", "alpha", alpha), place(facts_root, "p2", "beta", beta),
             place(facts_root, "p3", "ub", ub), place(facts_root, "p3", "dead", dead),
             place(facts_root, "p3", "stuck", stuck), place(facts_root, "p3", "flagged", beta),
+            place(facts_root, "p3", "scanf", scanf),
             {"problem_id": "p4", "submission_id": "missing"}]
     soundness = tmp_path / "soundness.json"
     soundness.write_text(json.dumps({"violations": [], "possible_ub": [{"program": "p3/flagged"}]}))
@@ -54,16 +59,20 @@ def test_build_matches_cli_and_applies_quality_controls(tmp_path):
     out = tmp_path / "tasks"
     subprocess.run([sys.executable, str(ROOT / "scripts/p2/build_tasks.py"), "--manifest", str(manifest),
                     "--facts-root", str(facts_root), "--out", str(out), "--jobs", "2", "--soundness", str(soundness)],
-                   check=True, cwd=ROOT, capture_output=True)  # fixture source paths are repository-relative
+                   check=True, cwd=ROOT, capture_output=True, text=True)  # fixture source paths are repository-relative
 
     status = {r["submission_id"]: r["status"] for r in read(out / "programs.jsonl")}
     assert status == {"alpha": "ok", "beta": "ok", "ub": "invalid_property", "dead": "dead_ratio", "stuck": "nonterm",
-                      "flagged": "e1_flagged", "missing": "no_facts"}
+                      "flagged": "e1_flagged", "scanf": "unmodelled_scanf", "missing": "no_facts"}
 
     built = [item for shard in sorted(out.glob("tasks-*.jsonl")) for item in read(shard)]
     clean = build_module().clean
-    candidates = [item for name, facts in (("alpha", alpha), ("beta", beta))
-                  for item in clean(tasks.generate([FIXTURE / name / "facts.jsonl"], 50, 500, 0), facts)]
+    candidates = []
+    for name, facts in (("alpha", alpha), ("beta", beta)):
+        kept, _ = meaning.select(clean(tasks.generate([FIXTURE / name / "facts.jsonl"], 10**9, 500, 0), facts))
+        assert max(Counter(item["family"] for item in kept).values()) <= 50  # so the per-family cap keeps them all
+        candidates += kept
+    assert all(item["reason"] for item in candidates)
     expected, _ = tasks.balance(candidates, 0.6, 0)
     for item in expected:
         del item["id"]
@@ -72,6 +81,7 @@ def test_build_matches_cli_and_applies_quality_controls(tmp_path):
 
     card = json.loads((out / "data_card.json").read_text())
     assert card["programs_used"] == 2 and card["tasks"] == len(built)
+    assert card["questions_dropped"]  # the fixtures ask some questions without a reason
     for family in card["families"].values():
         assert family["majority_baseline"] is not None
         if family["format"] in ("yes_no", "pair"):  # the balanced families
@@ -92,3 +102,9 @@ def test_clean_fixes_reachability_and_drops_conflicting_duplicates():
                  {**check, "prompt": "Can `j < 10` fail?", "answer": True}], facts)
     assert out[0]["answer"] is True and out[0]["certain"] is False  # one statement on line 3 is reachable
     assert [item["prompt"] for item in out[1:]] == ["Can `j < 10` fail?"]  # conflict dropped, duplicate merged
+
+
+def test_unmodelled_scanf_formats():
+    unmodelled = build_module().unmodelled_scanf
+    assert unmodelled('scanf("%[^\\n]", s);') and unmodelled('fscanf(f, "%5c", s);') and unmodelled('sscanf(t, "%10[a-z]", s)')
+    assert not unmodelled('scanf("%s %d %c", s, &n, &c);') and not unmodelled('printf("%5c", c);')

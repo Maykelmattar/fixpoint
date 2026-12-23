@@ -1,0 +1,97 @@
+{
+  "v1": {
+    "path": "tasks/eval.jsonl",
+    "sha256": "c904c59da2a1037a39363081c94e815e430d1f0cef1d81ea35404487184a0d6f",
+    "tasks": 564
+  },
+  "v2": {
+    "tasks": 428,
+    "sha256": "47c05b9e8d1cfdbcbad0f26df2144acb19826afd522e07cdda3a40ab19e5abd3"
+  },
+  "hidden_targets": {
+    "khash/khash": "its code is the KHASH_MAP_INIT_INT macro of khash.h, which no prompt shows"
+  },
+  "kept_from_v1": 388,
+  "dropped_from_v1": {
+    "branch": {
+      "callers_not_shown": 17,
+      "hidden_definitions": 1
+    },
+    "dependencies": {
+      "constant_result": 1,
+      "hidden_definitions": 4
+    },
+    "loop_bound": {
+      "constant_loop": 14
+    },
+    "pointer_targets": {
+      "names_its_array": 7,
+      "hidden_definitions": 1
+    },
+    "reachability": {
+      "always_runs": 3,
+      "callers_not_shown": 34,
+      "same_fact_as_another": 10,
+      "hidden_definitions": 17
+    },
+    "runtime_error": {
+      "callers_not_shown": 34,
+      "hidden_definitions": 1
+    },
+    "value_range": {
+      "callers_not_shown": 11,
+      "counter_at_its_for": 6,
+      "named_constant": 1,
+      "hidden_definitions": 9
+    },
+    "local_safety": {
+      "hidden_definitions": 5
+    }
+  },
+  "added": {
+    "branch": 6,
+    "reachability": 21,
+    "runtime_error": 2,
+    "value_range": 11
+  },
+  "unfilled": 136,
+  "families": {
+    "branch": {
+      "v1": 59,
+      "v2": 47
+    },
+    "dependencies": {
+      "v1": 41,
+      "v2": 36
+    },
+    "local_safety": {
+      "v1": 92,
+      "v2": 87
+    },
+    "loop_bound": {
+      "v1": 21,
+      "v2": 7
+    },
+    "pointer_targets": {
+      "v1": 27,
+      "v2": 19
+    },
+    "reachability": {
+      "v1": 117,
+      "v2": 74
+    },
+    "runtime_error": {
+      "v1": 98,
+      "v2": 65
+    },
+    "value_range": {
+      "v1": 109,
+      "v2": 93
+    }
+  },
+  "facts": {
+    ".review/evalfacts/2048/facts.jsonl": "0817528c68b92922cfba18d609555a816911038a40c64c49d938451784399cd3",
+    ".review/evalfacts/semver/semver/facts.jsonl": "31c3ef409b4bd8bf39cc2c734f8b304fab0dc4d8170e75444664afce924c3c39"
+  },
+  "seed": 0
+}

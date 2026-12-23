@@ -10,9 +10,13 @@ Quality controls (docs/PLAN.md, Phase 2):
   unreachable") are dropped: Eva cuts every path through it, so its "never executes" answers contradict real runs;
 - programs whose share of dead statements exceeds --max-dead-ratio are dropped (Eva stopped early: the mini-gmp
   pattern);
-- tasks come from `fixpoint.tasks` (the format of tasks/eval.jsonl): up to --max-per-family per program and family,
-  certain answers first; yes/no and pair families are then balanced over the whole corpus with `tasks.balance`
-  (no answer above --balance), the natural rates kept in balance.json.
+- programs reading input with `%[...]` or `%Nc` (N > 1) in a scanf format are dropped: Frama-C's scanf model writes
+  only the first character, so Eva's facts about the rest of the buffer are wrong (E1: every violation without an Eva
+  alarm came from such a program);
+- tasks come from `fixpoint.tasks` (the format of tasks/eval.jsonl); `fixpoint.meaning` keeps only the questions with
+  a reason to be asked (each gets a `reason` field), then up to --max-per-family per program and family, certain
+  answers first; yes/no and pair families are then balanced over the whole corpus with `tasks.balance` (no answer
+  above --balance), the natural rates kept in balance.json.
 
 Outputs in --out: tasks-NNNNN.jsonl (shuffled within each shard; loaders shuffle across shards), programs.jsonl
 (per-program quality-control record), balance.json, build.json (settings and inputs) and data_card.{md,json}.
@@ -26,6 +30,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import sys
 from collections import Counter, defaultdict
@@ -36,9 +41,17 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import yaml  # noqa: E402
 
+from fixpoint import meaning  # noqa: E402
 from fixpoint import tasks as taskgen  # noqa: E402
 
 CHUNK = 1000
+SCANF_CALL = re.compile(r"\b[fs]?scanf\s*\(([^;]*)")
+UNMODELLED = re.compile(r"%(?:\d*\[|0*[2-9]\d*c|0*1\d+c)")  # conversions Frama-C's scanf model gets wrong
+
+
+def unmodelled_scanf(source: str) -> bool:
+    """A scanf-family call whose format has `%[...]` or `%Nc` (N > 1): Frama-C's model writes only one character."""
+    return any(UNMODELLED.search(call.group(1)) for call in SCANF_CALL.finditer(source))
 
 
 def invalid(status: str) -> bool:
@@ -101,6 +114,31 @@ def clean(generated: list[dict], facts: list[dict]) -> list[dict]:
     return kept
 
 
+def program_tasks(path: Path, facts: list[dict], args: dict) -> tuple[list[dict], dict]:
+    """The questions of one program worth asking, at most --max-per-family per family, and the drops by rule.
+
+    As `fixpoint.tasks.generate` for one target (same order: shuffled, certain answers first), but `clean` and
+    `meaning.select` run before the per-family cap, so a program keeps up to the cap of questions with a reason."""
+    entry = json.loads((path.parent / "summary.json").read_text()).get("main", "main")
+    by_family: dict[str, list[dict]] = defaultdict(list)
+    for item in taskgen.candidates(facts, taskgen.Context(facts, args["max_lines"]), entry):
+        by_family[item["family"]].append(item)
+    rng = random.Random(f"{args['seed']}:{facts[0]['target']}")
+    ordered = []
+    for items in by_family.values():
+        rng.shuffle(items)
+        items.sort(key=lambda item: not item["certain"])
+        ordered.extend(items)
+    kept, dropped = meaning.select(clean(ordered, facts))
+    counts: Counter[str] = Counter()
+    capped = []
+    for item in kept:
+        if counts[item["family"]] < args["max_per_family"]:
+            counts[item["family"]] += 1
+            capped.append(item)
+    return capped, dropped
+
+
 def portable(path: str) -> str:
     """Source path relative to the CodeNet root, so the tasks carry no machine-specific paths."""
     marker = "/Project_CodeNet/"
@@ -108,11 +146,13 @@ def portable(path: str) -> str:
 
 
 def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: dict,
-                flagged: frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+                flagged: frozenset = frozenset()) -> tuple[list[dict], list[dict], dict]:
     """Quality-check and generate the candidate tasks of one chunk of programs.
 
-    Writes the candidates to <work>/candidates-NNNNN.jsonl and returns (program records, light task records)."""
+    Writes the candidates to <work>/candidates-NNNNN.jsonl and returns (program records, light task records, questions
+    dropped by `meaning`, per family and rule)."""
     programs, light = [], []
+    dropped: dict[str, Counter] = defaultdict(Counter)
     out = Path(work) / f"candidates-{chunk:05d}.jsonl"
     with out.open("w", encoding="utf-8") as f:
         for row in rows:
@@ -125,13 +165,17 @@ def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: 
             status, info = quality(facts, args["max_dead_ratio"]) if facts else ("no_facts", {})
             if status == "ok" and f"{row['problem_id']}/{row['submission_id']}" in flagged:
                 status = "e1_flagged"  # a run on the sample input contradicted Eva (E1 violation or possible UB)
+            sources = {f["path"] for f in facts if f.get("path")}
+            if status == "ok" and any(unmodelled_scanf(Path(s).read_text(errors="replace")) for s in sources):
+                status = "unmodelled_scanf"
             record.update(status=status, **info)
             if status == "ok":
-                generated = clean(taskgen.generate([path], args["max_per_family"], args["max_lines"], args["seed"]),
-                                  facts)
+                generated, why = program_tasks(path, facts, args)
+                for family, rules in why.items():
+                    dropped[family].update(rules)
                 record["tasks"] = len(generated)
                 for item in generated:
-                    del item["id"]
+                    item.pop("id", None)
                     item["file"] = portable(item["file"])
                     light.append({"family": item["family"], "format": item["format"], "answer": item["answer"],
                                   "certain": item["certain"], "target": item["target"], "fact": item["fact"],
@@ -139,7 +183,7 @@ def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: 
                     f.write(json.dumps(item) + "\n")
             programs.append(record)
     # Light records index the candidates file by their position in this chunk.
-    return programs, light
+    return programs, light, {family: dict(rules) for family, rules in dropped.items()}
 
 
 def write_chunk(chunk: int, work: Path, out: Path, kept: set[int], seed: int) -> int:
@@ -209,6 +253,12 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
             answers = ", ".join(f"{k} {v:,}" for k, v in row["answers"].items()) if row["answers"] else "-"
             md.append(f"| {family} | {row['format']} | {row['tasks']:,} | {row['certain_share']:.1%} | {answers} | "
                       f"{percent(row['majority_baseline'])} | {percent(row['natural_majority_share'])} |")
+    if extras.get("questions_dropped"):
+        md += ["", "## Questions without a reason to be asked (dropped before the per-family cap)", "",
+               "Rules in `src/fixpoint/meaning.py`; counts over the candidate questions of the programs used.", "",
+               "| family | rule | questions |", "|---|---|---|"]
+        for family, rules in extras["questions_dropped"].items():
+            md += [f"| {family} | {rule} | {n:,} |" for rule, n in rules.items()]
     if card["dropped_families"]:
         md += ["", f"Dropped by balancing (one answer class only): {', '.join(card['dropped_families'])}"]
     for title, key in (("Decontamination", "decontamination"), ("Soundness spot check (E1)", "soundness")):
@@ -248,11 +298,14 @@ def main() -> None:
 
     chunks = [rows[i:i + CHUNK] for i in range(0, len(rows), CHUNK)]
     programs, light = [], []
+    dropped: dict[str, Counter] = defaultdict(Counter)
     with concurrent.futures.ProcessPoolExecutor(max_workers=args.jobs) as pool:
         futures = [pool.submit(build_chunk, c, chunk, str(args.facts_root), str(work), settings, flagged)
                    for c, chunk in enumerate(chunks)]
         for c, future in enumerate(futures):  # in chunk order: deterministic
-            chunk_programs, chunk_light = future.result()
+            chunk_programs, chunk_light, chunk_dropped = future.result()
+            for family, rules in chunk_dropped.items():
+                dropped[family].update(rules)
             programs.extend(chunk_programs)
             light.extend(chunk_light)
             if (c + 1) % 20 == 0:
@@ -284,7 +337,7 @@ def main() -> None:
              "manifest_sha256": file_sha256(args.manifest), "facts_root": str(args.facts_root),
              "extraction": json.loads(extraction.read_text()) if extraction.is_file() else None,
              "eva_args": [str(a) for a in raw["eva_args"]] if made_with == config_sha else None}
-    extras = {}
+    extras = {"questions_dropped": {family: dict(sorted(rules.items())) for family, rules in sorted(dropped.items())}}
     if args.decontam and (args.decontam / "removed.jsonl").is_file():
         removed = [json.loads(line) for line in (args.decontam / "removed.jsonl").read_text().splitlines()]
         extras["decontamination"] = {

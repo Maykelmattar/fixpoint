@@ -32,8 +32,9 @@ benchmark_test:
   - "**/core_*test*"
   - "**/sv*trusteval*"                # SV-TrustEval-C (added after K1)
   - "**/sv*trusteval*/**"
-  # Our own held-out evaluation split
+  # Our own held-out evaluation split (v1, and v2 of 2026-12-23: docs/decisions/2026-12-23-meaningful-questions.md)
   - "**/tasks/eval.jsonl"
+  - "**/tasks/eval_v2*"
 
 evaluation_projects:
   # Static-facts projects held out by scripts/make_tasks.sh (EVAL_PROJECTS default): sources, facts, tasks, targets.

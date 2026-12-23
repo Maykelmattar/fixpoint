@@ -201,3 +201,7 @@ current date into it, and delete it when you finish.
 - 2026-11-02 00:19: scheduled session: every Plan item is checked; nothing to do (no changes made).
 - 2026-11-02 05:19: scheduled session: every Plan item is checked; nothing to do (no changes made).
 - 2026-11-02 10:19: scheduled session: every Plan item is checked; nothing to do (no changes made).
+- 2026-12-23: local tools without sudo: z3 4.13.4 (GitHub release, unzipped under ~/.local/share/fixpoint-tools/z3,
+  linked into the fc switch's bin; `why3 config detect` finds it, WP tests pass) and MOPSA 1.2 (LLVM/clang 18 dev
+  files from conda-forge in ~/.local/share/fixpoint-tools/env, `opam install mopsa.1.2`, rpath added with patchelf;
+  recipe ~/.local/share/fixpoint-tools/build_mopsa.sh). The whole test suite passes locally.
