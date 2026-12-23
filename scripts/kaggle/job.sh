@@ -37,7 +37,7 @@ conda env list | awk '{print $1}' | grep -qx codebench || conda create -n codebe
 conda run -n codebench pip install -q gdown
 uv sync --frozen -q
 stamp data
-bash code-bench/scripts/fetch_data.sh traced traced-full primevul
+bash code-bench/scripts/fetch_data.sh traced traced-full  # PrimeVul (60-62) does not fit a Kaggle session
 stamp m1
 status=0
 NUM_GPUS=2 INDICES="$INDICES" bash scripts/gpu/run.sh m1 || status=$?
