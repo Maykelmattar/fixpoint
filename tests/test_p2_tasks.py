@@ -108,3 +108,74 @@ def test_unmodelled_scanf_formats():
     unmodelled = build_module().unmodelled_scanf
     assert unmodelled('scanf("%[^\\n]", s);') and unmodelled('fscanf(f, "%5c", s);') and unmodelled('sscanf(t, "%10[a-z]", s)')
     assert not unmodelled('scanf("%s %d %c", s, &n, &c);') and not unmodelled('printf("%5c", c);')
+
+
+def test_mopsa_proofs_make_runtime_answers_certain(tmp_path):
+    alpha = read(FIXTURE / "alpha" / "facts.jsonl")
+    unknown = [{**f, "status": "unknown"} if f["kind"] == "property" and f.get("tool") == "eva" else f for f in alpha]
+    lines = sorted({(f["file"], f["line"], f["property_kind"]) for f in unknown if f["kind"] == "property"})
+    facts_root, mopsa_root = tmp_path / "facts", tmp_path / "mopsa"
+    rows = [place(facts_root, "p1", name, [{**f, "target": name} for f in unknown])
+            for name in ("proved", "failed", "missing")]
+    (mopsa_root / "p1/proved").mkdir(parents=True)
+    (mopsa_root / "p1/proved/checks.json").write_text(json.dumps(
+        [{"tool": "mopsa", "kind": "check", "function": None, "file": file, "line": line, "check": "Division by zero",
+          "rte_kinds": [kind], "status": "safe", "message": ""} for file, line, kind in lines]))
+    (mopsa_root / "p1/failed").mkdir(parents=True)
+    (mopsa_root / "p1/failed/error.txt").write_text("RuntimeError('mopsa-c failed')")
+    (mopsa_root / "run.json").write_text(json.dumps({"version": "1.2"}))
+    manifest = tmp_path / "kept.jsonl"
+    manifest.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    out = tmp_path / "tasks"
+    subprocess.run([sys.executable, str(ROOT / "scripts/p2/build_tasks.py"), "--manifest", str(manifest),
+                    "--facts-root", str(facts_root), "--out", str(out), "--jobs", "1", "--balance", "0",
+                    "--mopsa-root", str(mopsa_root)], check=True, cwd=ROOT, capture_output=True, text=True)
+    programs = {r["submission_id"]: r["mopsa"] for r in read(out / "programs.jsonl")}
+    assert programs == {"proved": "ran", "failed": "failed", "missing": "missing"}
+    runtime = [t for shard in sorted(out.glob("tasks-*.jsonl")) for t in read(shard) if t["family"] == "runtime_error"]
+    proved = [t for t in runtime if t["target"].endswith("proved")]
+    others = [t for t in runtime if not t["target"].endswith("proved")]
+    assert proved and others
+    assert all(t["answer"] is False and t["certain"] and t["proved_by"] == ["mopsa"] for t in proved)
+    assert all(t["answer"] is True and not t["certain"] and t["proved_by"] == [] for t in others)
+    card = json.loads((out / "data_card.json").read_text())
+    assert card["mopsa_programs"] == {"ran": 1, "failed": 1, "missing": 1}
+    assert card["runtime_error_proved_by"] == {"mopsa": len(proved), "none": len(others)}
+    assert "MOPSA 1.2 on 1 of the programs used" in (out / "data_card.md").read_text()
+
+
+def test_mopsa_compare_counts_and_lists_definite_errors():
+    spec = importlib.util.spec_from_file_location("mopsa_compare", ROOT / "scripts/p2/mopsa_compare.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    eva = [{"kind": "property", "tool": "eva", "file": "/x/a.c", "line": n, "property_kind": "signed_overflow",
+            "status": status, "property": f"p{n}"} for n, status in ((1, "unknown"), (2, "valid"), (3, "unknown"))]
+    check = {"kind": "check", "file": "a.c", "rte_kinds": ["signed_overflow", "unsigned_overflow"], "message": "m"}
+    checks = [{**check, "line": 1, "status": "safe"}, {**check, "line": 2, "status": "error"},
+              {**check, "line": 3, "status": "safe"}, {**check, "line": 3, "status": "warning"}]
+    counts, inspect = module.compare(eva, checks)
+    assert counts == {("eva_unknown", "mopsa_safe"): 1, ("eva_valid", "mopsa_error"): 1,
+                      ("eva_unknown", "mopsa_warning"): 1}
+    assert [(x["line"], x["mopsa_errors"]) for x in inspect] == [(2, ["m"])]
+
+
+def test_mopsa_timeout_kills_the_wrapped_process(tmp_path):
+    """A timeout must kill what a wrapper script started, not only the wrapper (mopsa-c runs mopsa.exe)."""
+    import subprocess
+    import time
+
+    import pytest
+
+    from fixpoint import mopsa
+
+    pidfile = tmp_path / "child.pid"
+    wrapper = tmp_path / "wrapper.sh"
+    wrapper.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > {pidfile}\nwait\n")
+    wrapper.chmod(0o755)
+    with open(tmp_path / "log", "w") as log, pytest.raises(subprocess.TimeoutExpired):
+        mopsa.run_group([str(wrapper)], log, timeout=1)
+    child = int(pidfile.read_text())
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        import os
+        os.kill(child, 0)

@@ -13,6 +13,7 @@ analysed for i686 like Eva does, which needs the system's 32-bit C headers (libc
 import json
 import os
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -36,6 +37,22 @@ def mopsa() -> str:
     return binary
 
 
+def run_group(args: list[str], stdout, timeout: float | None) -> int:
+    """Run args in its own process group, and on timeout kill the whole group. mopsa-c is a shell wrapper around
+    mopsa.exe, so subprocess.run's timeout killed only the wrapper and left mopsa.exe running. Over a corpus run
+    those orphans filled memory, and the OOM killer took other programs."""
+    proc = subprocess.Popen(args, stdout=stdout, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        raise
+    except BaseException:
+        os.killpg(proc.pid, signal.SIGKILL)
+        raise
+
+
 def run_mopsa(target: Target, out: Path, timeout: float | None = None) -> Path:
     report, log = out / "mopsa.json", out / "mopsa.log"
     args = [mopsa(), "-format=json", "-show-safe-checks", f"-output={report}", f"-c-entry={target.main}"]
@@ -49,7 +66,7 @@ def run_mopsa(target: Target, out: Path, timeout: float | None = None) -> Path:
             args.append(f"-ccopt={flag}")
     args += [str(source) for source in target.sources if ".frama-c" not in source.parts]
     with log.open("w") as f:
-        subprocess.run(args, stdout=f, stderr=subprocess.STDOUT, timeout=timeout)
+        run_group(args, f, timeout)
     # mopsa-c exits non-zero whenever it reports an alarm; the report says whether it ran.
     if not report.exists() or not json.loads(report.read_text()).get("success"):
         raise RuntimeError(f"mopsa-c failed, see {log}")
