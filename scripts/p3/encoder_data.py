@@ -56,14 +56,14 @@ INT_TYPES = {"int", "long", "short", "unsigned", "signed", "size_t", "ssize_t", 
 
 
 def tokens(source: str) -> list[tuple[str, int]]:
-    """C tokens with their line (comments dropped); a token never contains whitespace except inside literals."""
+    """C tokens with their line (comments dropped); whitespace inside literals is deleted, as in TRACED's fine-tuning data."""
     newlines = [i for i, c in enumerate(source) if c == "\n"]
     out = []
     for m in TOKEN.finditer(source):
         text = m.group()
         if text.startswith(("//", "/*")):
             continue
-        out.append((re.sub(r"\s", "_", text), bisect.bisect_right(newlines, m.start()) + 1))
+        out.append((re.sub(r"\s", "", text), bisect.bisect_right(newlines, m.start()) + 1))
     return out
 
 

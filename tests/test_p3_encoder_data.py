@@ -12,7 +12,7 @@ spec.loader.exec_module(encoder_data)
 
 def test_tokens_drop_comments_and_keep_lines():
     toks = encoder_data.tokens('int x; // c\n/* a\nb */ s = "a b";\nx->f++;')
-    assert toks == [("int", 1), ("x", 1), (";", 1), ("s", 3), ("=", 3), ('"a_b"', 3), (";", 3),
+    assert toks == [("int", 1), ("x", 1), (";", 1), ("s", 3), ("=", 3), ('"ab"', 3), (";", 3),
                     ("x", 4), ("->", 4), ("f", 4), ("++", 4), (";", 4)]
 
 

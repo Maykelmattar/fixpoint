@@ -6,7 +6,7 @@ Run in the `traced` env (Python 3.8, TRACED's pinned packages), with TRACED's ar
     python scripts/p3/pretrain.py --model_name_or_path microsoft/unixcoder-base-nine \\
         --train_file data/p3/encoder/train.jsonl --validation_file data/p3/encoder/valid.jsonl \\
         --output_dir runs/p3/fixpoint-unixcoder --num_train_epochs 10 ... \\
-        [--reach_weight 1 --branch_weight 1 --rte_weight 1 --line_class_weights none]
+        [--reach_weight 1 --branch_weight 1 --rte_weight 1 --line_class_weights inverse_sqrt]
 
 This imports TRACED's `run_pretrain_traced` and runs its `main()` unchanged: the same arguments, optimizer,
 schedule, accumulation, packing, evaluation and saving. The only things replaced are the ones that carry the
@@ -174,7 +174,9 @@ def main() -> None:
     own = argparse.ArgumentParser(add_help=False)
     for name in LINE_HEADS:
         own.add_argument(f"--{name}_weight", type=float, default=1.0)
-    own.add_argument("--line_class_weights", choices=["none", "inverse_sqrt"], default="none")
+    # Decided 2026-12-23 (docs/decisions/2026-12-23-encoder-pretraining-data.md): the line heads are one-sided
+    # (99.9% REACHABLE, 99% BOTH), so their classes are weighted by 1/sqrt(frequency); TRACED's heads stay unweighted.
+    own.add_argument("--line_class_weights", choices=["none", "inverse_sqrt"], default="inverse_sqrt")
     mine, rest = own.parse_known_args()
     sys.argv = [sys.argv[0]] + rest
     SETTINGS["weights"] = {name: getattr(mine, f"{name}_weight") for name in LINE_HEADS}

@@ -8,7 +8,8 @@ format of TRACED's `run_pretrain_traced.py`, so the trainer can follow TRACED's 
 
 TRACED's format is followed exactly:
 - `src_seq` is the code, one space between C tokens, with comments dropped and whitespace inside literals
-  replaced by `_`. Each word then maps to the RoBERTa tokens that follow one `Ġ`.
+  deleted (`"Server has %d"` becomes `"Serverhas%d"`). That is how TRACED's fine-tuning data (Devign, ReVeal, D2A)
+  is written, and TRACED's README asks for the same preprocessing in pretraining and fine-tuning. Each word then maps to the RoBERTa tokens that follow one `Ġ`.
 - Each label sequence holds one label per word, with `##` for no label.
 - `entry_variables` comes before the code. It holds the program's input in TRACED and is empty here: static facts
   hold for every input.
@@ -70,14 +71,35 @@ On 2026-12-23 the project owner accepted:
 - the quantized categories above, including the added categories and the dropped magnitude split;
 - 117,026 programs as the matched size for the head-to-head (fairness rule 6).
 
-## Still open
+## Class imbalance of the line heads
 
-**Class imbalance.** On the sample, the line heads stay one-sided after the rules: REACHABLE is 99.9% and BOTH is
-99%. The trainer needs class weights or a balanced sample for those heads, decided and pre-registered before
-pretraining (fairness rule 7).
+On the sample, the line heads stay one-sided after the rules: REACHABLE is 99.9% and BOTH is 99%. Without
+weights, a head can be nearly always right while learning nothing about the rare classes, which are the facts that
+matter (dead code, impossible branches). Full inverse-frequency weights, about 1000x, make training unstable.
+
+Decision, delegated by the project owner on 2026-12-23: `scripts/p3/pretrain.py` weights the classes of the three
+line heads by 1/sqrt(frequency) in the training data, normalized to mean 1 (`--line_class_weights inverse_sqrt`,
+the default). TRACED's three heads keep TRACED's unweighted loss. To be fixed in the E2/E3 pre-registration.
+
+## The MLM control (UniXcoder + MLM)
+
+The control arm of E2 is the same script on the same files, with every non-MLM loss weight at 0:
+`--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0 --reach_weight 0 --branch_weight 0 --rte_weight 0`.
+It sees the same code, packing, steps and schedule. The heads stay in the model, but nothing trains them, and
+fine-tuning drops them.
+
+## The training loop is TRACED's, quirks included
+
+`scripts/p3/pretrain.py` runs TRACED's `main()` as it is. K5 (note 3) found that this loop also steps the
+optimizer at micro-step 0 and at the last micro-step of an epoch, on a partial accumulation. K5 advised Fixpoint's
+own trainer not to copy that. With the loop reused, both Fixpoint arms (static facts and MLM) inherit it, exactly
+as TRACED had it. The effect is a few updates per epoch on part of a batch, with the loss scaled by 1/64. We keep
+it, because matching TRACED's recipe is the point of Phase 3.
+
+The step count follows TRACED too: 10 epochs at effective batch 1,024 over the packed blocks. 1,190 steps is only
+the unpacked upper bound (K5 note 2). The pre-registration states the resulting count.
 
 ## Not yet
 
 - Pointer targets and dependencies as pairwise token objectives (Phase 3 lists them).
-- The trainer: TRACED's model with three more heads, its loss weights, and the budget of 1,190 steps at effective
-  batch 1,024 (K5).
+- A GPU run of the trainer at the matched budget: 1,190 steps at effective batch 1,024 and max length 1,024 (K5).
