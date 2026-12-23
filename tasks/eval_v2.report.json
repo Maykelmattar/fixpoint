@@ -1,0 +1,95 @@
+{
+  "v1": {
+    "path": "tasks/eval.jsonl",
+    "sha256": "c904c59da2a1037a39363081c94e815e430d1f0cef1d81ea35404487184a0d6f",
+    "tasks": 564
+  },
+  "v2": {
+    "tasks": 466,
+    "sha256": "5b153cfc9aec51d636ac4faa9024d7ba2896ebce15005e136749423d2c922664"
+  },
+  "hidden_targets": {
+    "khash/khash": "its code is the KHASH_MAP_INIT_INT macro of khash.h, which no prompt shows"
+  },
+  "kept_from_v1": 429,
+  "dropped_from_v1": {
+    "dependencies": {
+      "constant_result": 1,
+      "hidden_definitions": 4
+    },
+    "loop_bound": {
+      "constant_loop": 14
+    },
+    "pointer_targets": {
+      "names_its_array": 7,
+      "hidden_definitions": 1
+    },
+    "reachability": {
+      "always_runs": 3,
+      "callers_not_shown": 51,
+      "same_fact_as_another": 8,
+      "hidden_definitions": 17
+    },
+    "runtime_error": {
+      "repeated_question": 6,
+      "hidden_definitions": 1
+    },
+    "value_range": {
+      "counter_at_its_for": 6,
+      "named_constant": 1,
+      "hidden_definitions": 9
+    },
+    "branch": {
+      "hidden_definitions": 1
+    },
+    "local_safety": {
+      "hidden_definitions": 5
+    }
+  },
+  "added": {
+    "branch": 7,
+    "reachability": 14,
+    "runtime_error": 3,
+    "value_range": 13
+  },
+  "unfilled": 98,
+  "families": {
+    "branch": {
+      "v1": 59,
+      "v2": 65
+    },
+    "dependencies": {
+      "v1": 41,
+      "v2": 36
+    },
+    "local_safety": {
+      "v1": 92,
+      "v2": 87
+    },
+    "loop_bound": {
+      "v1": 21,
+      "v2": 7
+    },
+    "pointer_targets": {
+      "v1": 27,
+      "v2": 19
+    },
+    "reachability": {
+      "v1": 117,
+      "v2": 52
+    },
+    "runtime_error": {
+      "v1": 98,
+      "v2": 94
+    },
+    "value_range": {
+      "v1": 109,
+      "v2": 106
+    }
+  },
+  "facts": {
+    ".review/evalfacts/2048/facts.jsonl": "0817528c68b92922cfba18d609555a816911038a40c64c49d938451784399cd3",
+    ".review/evalfacts/semver/semver/facts.jsonl": "31c3ef409b4bd8bf39cc2c734f8b304fab0dc4d8170e75444664afce924c3c39"
+  },
+  "seed": 0
+}

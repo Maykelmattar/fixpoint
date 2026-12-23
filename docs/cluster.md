@@ -290,7 +290,9 @@ uv run python scripts/p2/build_tasks.py --manifest data/p2/decontam/kept.jsonl -
 `build_tasks.py` drops programs where Eva cuts paths that real runs take (its "never executes" answers would then
 be wrong): a property invalid on a reached statement (an uninitialized read, a function falling off its end), a
 statement no execution gets past (Nonterm; accepted programs terminate), a run of E1 that contradicted Eva
-(`--soundness`), or more than half the statements dead (`--max-dead-ratio`). It answers reachability from all the
+(`--soundness`), more than half the statements dead (`--max-dead-ratio`), or a `scanf` format with `%[...]` or
+`%Nc` (Frama-C's model writes only the first character). It keeps only questions with a reason to be asked
+(`fixpoint.meaning`, docs/decisions/2026-12-23-meaningful-questions.md), before the per-family cap. It answers reachability from all the
 statements of a line and drops questions asked twice with different answers. It generates tasks with `fixpoint.tasks` (the format of
 `tasks/eval.jsonl`, at most `--max-per-family` per program and family), balances yes/no and pair families over the
 whole corpus (`--balance 0.6`; natural rates in `balance.json`) and writes `tasks-NNNNN.jsonl` shards (shuffled

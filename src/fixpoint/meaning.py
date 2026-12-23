@@ -1,0 +1,368 @@
+"""Why each task is worth asking.
+
+A task stays only if it has a reason to be there:
+
+- it is well posed: the prompt shows the function it asks about, it has a real answer (a loop whose only bound is the
+  counter's type has none), and no other question with the same text has a different answer;
+- its answer takes semantic reasoning, not reading one line of syntax: "can the first lines of `main` run", "the
+  value of `x` just after `x = 0;`", "the iterations of `for (i = 0; i < 10; i++)`", "the targets of `a[i]` for
+  a local array `a`", "what `main` returning 0 depends on" are dropped;
+- it says something no other kept question says: one reachability question per block (every line of a block runs
+  if any does, up to an exit inside it) and per called function, one copy of repeated questions.
+
+The rules read only the task (the code it shows and its question), never its answer, except the well-posedness of
+loop bounds, so a model cannot learn the selection from the answers. `reason(task)` gives the reason as text, or None;
+`select(tasks)` applies every rule and reports what it dropped and why.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from functools import cached_property
+
+SIGNATURE = re.compile(r"([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\)\s*$")
+LINE = re.compile(r"^\s*(\d+) \| ?(.*)$")
+IDENT = re.compile(r"[A-Za-z_]\w*")
+KEYWORDS = frozenset(
+    "auto break case char const continue default do double else enum extern float for goto if inline int long "
+    "register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while "
+    "_Bool bool true false NULL".split())
+CONTROL = re.compile(r"^\s*(?:\}\s*)?(if|else|for|while|do|switch)\b")
+# Statements after which the rest of the function may not run; `break` and `continue` only leave the enclosing block.
+LEAVE = r"\b(?:return|goto|exit|_Exit|abort|longjmp)\b|\bwhile\s*\(\s*(?:1|true)\s*\)|\bfor\s*\(\s*;\s*;\s*\)"
+EXIT = {False: re.compile(LEAVE), True: re.compile(LEAVE + r"|\b(?:break|continue)\b")}
+LITERAL = r"[-+]?\s*(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|''|\"\")[uUlLfF]*"
+UNBOUNDED = 2**31 - 1  # the Loop plugin's estimate when only the counter's type bounds the loop
+QUESTIONS = {
+    "value_range": re.compile(r"Just before line (\d+) executes, which values can `(.+?)` hold\?"),
+    "branch": re.compile(r"At line (\d+), can the condition `(.+)` be true\? Can it be false\?"),
+    "reachability": re.compile(r"Can line (\d+) ever execute\?"),
+    "runtime_error": re.compile(r"At line (\d+), the (.+?) check `(.+)` guards against undefined behavior"),
+    "local_safety": re.compile(r"At line (\d+), the (.+?) check `(.+)` guards against undefined behavior"),
+    "dependencies": re.compile(r"value returned by `(\w+)` depend on\?"),
+    "loop_bound": re.compile(r"the loop at line (\d+) is entered"),
+    "pointer_targets": re.compile(r"At line (\d+), which variables can the access `(.+)` read or write\?"),
+}
+
+
+def blank(text: str) -> str:
+    """C text with comments removed and string and character literals emptied, newlines kept."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append("\n" * text.count("\n", i, j) or " ")
+            i = j
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            out.append(c + c)
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+@dataclass
+class Block:
+    line: int  # line of the opening brace
+    header: str  # text before the brace: `for (i = 0; i < n; i++)`, `int f(int x)`, ...
+    function: str | None = None  # set on a function body
+    control: bool = False
+
+
+@dataclass
+class Code:
+    """The code a prompt shows, with the block structure of each line."""
+
+    lines: dict[int, str]
+    text: dict[int, str] = field(init=False)  # blanked lines
+    open_at: dict[int, list[Block]] = field(init=False)  # blocks open at the start of each line
+    braceless: set[int] = field(init=False)  # lines inside the body of a control statement without braces
+    functions: dict[str, tuple[int, int, str]] = field(init=False)  # name -> (first, last line, header)
+
+    def __post_init__(self):
+        first, last = min(self.lines), max(self.lines)
+        joined = blank("\n".join(self.lines.get(n, "") for n in range(first, last + 1)))
+        self.text = dict(zip(range(first, last + 1), joined.split("\n")))
+        self.open_at, self.braceless, self.functions = {}, set(), {}
+        stack: list[Block] = []
+        start: list[int] = []
+        header, header_line, parens = "", first, 0
+        directive = False
+        for n in range(first, last + 1):
+            self.open_at[n] = list(stack)
+            if directive or self.text[n].lstrip().startswith("#"):
+                directive = self.text[n].rstrip().endswith("\\")  # a directive continues after a backslash
+                continue
+            for c in self.text[n] + "\n":
+                if not header.strip():
+                    header_line = n
+                if c == "(":
+                    parens += 1
+                elif c == ")":
+                    parens = max(0, parens - 1)
+                if c == "{" and parens == 0:
+                    block = Block(n, header.strip())
+                    sig = SIGNATURE.search(header) if not stack else None
+                    if sig and not header.strip().startswith(("struct", "enum", "union")):
+                        # The name before the final parameter list: a macro call may come before it, unterminated.
+                        block.function = sig.group(1)
+                        block.header = header[sig.start():].strip()
+                        header_line += header[:sig.start()].count("\n") - header[:len(header) - len(header.lstrip())].count("\n")
+                    else:
+                        block.control = bool(CONTROL.match(header)) or header.strip().startswith(("case", "default"))
+                    stack.append(block)
+                    start.append(header_line)
+                    header = ""
+                elif c == "}" and parens == 0:
+                    if stack:
+                        block, began = stack.pop(), start.pop()
+                        if block.function:
+                            self.functions[block.function] = (began, n, block.header)
+                    header = ""
+                elif c == ";" and parens == 0:
+                    statement = header.strip()
+                    if CONTROL.match(statement) and header_line < n:
+                        self.braceless.update(range(header_line + 1, n + 1))
+                    elif CONTROL.match(statement) and re.match(r"\s*(?:\}\s*)?else\b|\s*(?:if|for|while)\s*\(", statement):
+                        pass  # `if (c) x = 1;` on one line: the line runs whenever the `if` does
+                    header = ""
+                else:
+                    header += c
+
+    def starts_statement(self, line: int) -> bool:
+        """Whether `line` begins a statement rather than continuing one (a condition split over lines)."""
+        prev = max((n for n in self.text if n < line and self.text[n].strip()), default=None)
+        if prev is None:
+            return True
+        text = self.text[prev].strip()
+        return (text.startswith("#") or text.endswith((";", "{", "}", ":")) or text in ("else", "do")
+                or bool(CONTROL.match(text)) and text.endswith(")"))
+
+    def function_of(self, line: int) -> str | None:
+        for name, (first, last, _) in self.functions.items():
+            if first <= line <= last:
+                return name
+        return None
+
+    def controls(self, line: int) -> list[Block]:
+        """Control blocks open at `line` inside its function, innermost last."""
+        return [b for b in self.open_at.get(line, []) if b.control]
+
+    def body(self, name: str) -> str:
+        first, last, _ = self.functions[name]
+        return "\n".join(self.text[n] for n in range(first, last + 1))
+
+    def exits_before(self, line: int, since: int, in_block: bool) -> list[int]:
+        return [n for n in range(since, line) if EXIT[in_block].search(self.text.get(n, ""))]
+
+    @cached_property
+    def globals(self) -> set[str]:
+        """Variables declared at file scope in the shown code."""
+        names, depth, statement = set(), 0, ""
+        for n in sorted(self.text):
+            for c in self.text[n] + "\n":
+                if c == "{":
+                    if depth == 0 and "=" in statement and "(" not in statement:
+                        statement = statement.split("=", 1)[0] + "=0"  # `int a[] = {...}` declares `a`
+                    elif depth == 0:
+                        statement = ""
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                elif depth == 0 and c == ";" and statement.strip():
+                    s = statement.strip()
+                    if s and not s.startswith(("#", "typedef", "extern")) and "(" not in s:
+                        names.update(m.group(1) for m in re.finditer(r"([A-Za-z_]\w*)\s*(?=[\[=,;]|$)", s + ";")
+                                     if m.group(1) not in KEYWORDS)
+                    statement = ""
+                elif depth == 0 and c != "\n":
+                    statement += c
+                elif depth == 0 and statement.lstrip().startswith("#"):
+                    statement = ""  # a preprocessor line ends at the newline
+        return names
+
+
+@dataclass
+class Task:
+    row: dict
+
+    @cached_property
+    def parts(self) -> tuple[Code, str, str]:
+        prompt = self.row["prompt"]
+        code = prompt.split("```c\n", 1)[1].split("\n```", 1)[0]
+        lines = {int(m.group(1)): m.group(2) for m in map(LINE.match, code.splitlines()) if m}
+        entry = re.search(r"Executions start at `(\w+)`", prompt)
+        question = prompt.split("\n```\n\n", 1)[1].split("\n\nGive your final answer", 1)[0]
+        return Code(lines), question, entry.group(1) if entry else "main"
+
+
+def names(text: str) -> list[str]:
+    return [m for m in re.findall(r"(?<![\\\w.>])[A-Za-z_]\w*", text) if m not in KEYWORDS]
+
+
+def constant_for(header: str) -> bool:
+    """`for (i = 0; i < 10; i++)`-like loops: the iteration count reads off the header."""
+    m = re.match(r"\s*(?:\}\s*)?for\s*\(", header)
+    if not m:
+        return False
+    depth, i = 1, m.end()
+    while i < len(header) and depth:
+        depth += {"(": 1, ")": -1}.get(header[i], 0)
+        i += 1
+    inside = header[m.end():i - 1]
+    if depth or inside.count(";") != 2:
+        return False
+    init, cond, step = (p.strip() for p in inside.split(";"))
+    const = rf"(?:{LITERAL}|[A-Z_][A-Z0-9_]*)"
+    v = re.fullmatch(rf"(?:[A-Za-z_][\w\s]*\s+)?([A-Za-z_]\w*)\s*=\s*{const}", init)
+    if not v:
+        return False
+    i = re.escape(v.group(1))
+    return bool(re.fullmatch(rf"{i}\s*(?:<=?|>=?|!=)\s*{const}", cond)
+                and re.fullmatch(rf"(?:{i}\s*(?:\+\+|--|[-+]=\s*{const})|(?:\+\+|--)\s*{i})", step))
+
+
+def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
+    """(why the task is worth asking, key of the fact it tests or None) or (None, rule that drops it)."""
+    family = row["family"]
+    code, question, entry = Task(row).parts
+    m = QUESTIONS[family].search(question)
+    if not m:
+        return None, "unparsed"
+    function = row["function"]
+    if function not in code.functions:
+        return None, "function_not_shown"  # e.g. functions a macro expands into, shown as the macro call
+    first, last, header = code.functions[function]
+    line = int(m.group(1)) if family != "dependencies" else first
+    if family != "dependencies" and not (first <= line <= last and code.text.get(line, "").strip()):
+        return None, "line_not_in_function"
+    if family in ("reachability", "value_range") and not code.starts_statement(line):
+        return None, "mid_statement"  # "before line L" means nothing in the middle of an expression
+    whole = not re.search(r"Here is the function `", row["prompt"])
+    at = (row["target"], row["file"], function)
+
+    if family == "reachability":
+        guards = code.controls(line)
+        exits = code.exits_before(line, guards[-1].line + 1 if guards else first + 1, bool(guards))
+        exit_key = exits[-1] if exits else 0
+        if guards:
+            g = guards[-1]
+            kw = CONTROL.match(g.header)
+            what = f"`{kw.group(1)}`" if kw else "`case`"
+            return (f"inside the {what} block opened at line {g.line}: needs whether some execution gets there",
+                    ("reach", *at, g.line, exit_key))
+        if line in code.braceless:
+            return "the body of a control statement: needs whether its condition can let it run", ("reach", *at, line)
+        if exits:
+            return (f"after a possible exit at line {exits[-1]}: needs whether some execution gets past it",
+                    ("reach", *at, 0, exit_key))
+        if function != entry and whole:
+            return f"in `{function}`, not the entry: needs whether `{function}` is ever called", ("reach", *at, 0, 0)
+        return None, "always_runs" if function == entry else "callers_not_shown"
+
+    if family == "value_range":
+        lval = m.group(2)
+        if re.fullmatch(r"[A-Z_][A-Z0-9_]*", lval) or re.search(
+                rf"\bconst\b[^;=()]*\b{re.escape(lval)}\s*=", "\n".join(code.text.values())):
+            return None, "named_constant"  # its value is its declaration
+        if re.search(rf"\bfor\s*\(\s*(?:[A-Za-z_][\w\s]*\s)?{re.escape(lval)}\s*=[^=]", code.text[line]):
+            return None, "counter_at_its_for"  # before the initialization, or at each test? ambiguous
+        prev = max((n for n in range(first + 1, line) if code.text.get(n, "").strip()), default=None)
+        if (prev is not None and not CONTROL.match(code.text[line]) and code.open_at[prev] == code.open_at[line]
+                and re.fullmatch(rf"\s*{re.escape(lval)}\s*=\s*{LITERAL}\s*;\s*", code.text[prev])):
+            return None, "set_by_constant_just_before"
+        return f"needs every value `{lval}` can hold on the executions that reach line {line}", None
+
+    if family == "branch":
+        cond = m.group(2)
+        if not names(cond):
+            return None, "constant_condition"
+        if constant_for(code.text[line]):
+            return None, "constant_loop_condition"
+        return f"needs the values of {', '.join(f'`{n}`' for n in dict.fromkeys(names(cond)))} at line {line}", None
+
+    if family in ("runtime_error", "local_safety"):
+        kind, check = m.group(2), m.group(3)
+        if re.fullmatch(r"\\valid(?:_read)?\(&\s*[A-Za-z_]\w*\)", check):
+            return None, "plain_variable_access"
+        if not names(check):
+            return None, "constant_check"
+        verb = "holds for every caller of" if family == "local_safety" else "can fail on the executions reaching"
+        return f"needs whether the {kind} check `{check}` {verb} `{function}`", None
+
+    if family == "dependencies":
+        body = code.body(function)
+        returns = re.findall(r"\breturn\b\s*([^;]*);", body)
+        if len({r.strip() for r in returns}) <= 1 and all(re.fullmatch(LITERAL, r.strip()) for r in returns):
+            return None, "constant_result"
+        params = [p for p in header.split("(", 1)[1].rsplit(")", 1)[0].split(",") if p.strip() not in ("", "void")]
+        used = sorted(code.globals & set(names(body)))
+        if not params and not used:
+            return None, "no_inputs"
+        inputs = [f"{len(params)} parameter{'s' * (len(params) != 1)}"] if params else []
+        inputs += [f"global{'s' * (len(used) != 1)} {', '.join(f'`{u}`' for u in used[:4])}"] if used else []
+        return f"`{function}` computes its result and reads {' and '.join(inputs)}: needs which flow into it", None
+
+    if family == "loop_bound":
+        if row["answer"] >= UNBOUNDED:
+            return None, "no_bound"  # nothing but the counter's type bounds the loop: the question has no answer
+        if constant_for(code.text[line]):
+            return None, "constant_loop"
+        return f"the loop at line {line} has no constant bound in its header: needs how its condition evolves", None
+
+    if family == "pointer_targets":
+        lval = m.group(2)
+        bases = list(dict.fromkeys(names(lval)))
+        deref = "*" in lval or "->" in lval
+        arrays = [b for b in bases if re.search(rf"\b{re.escape(b)}\s*\[\s*[^\]\s]", "\n".join(code.text.values()))
+                  and not re.search(rf"\(\s*[^()]*\b{re.escape(b)}\s*\[", header)]
+        if not deref and "[" not in lval:
+            return None, "plain_variable_access"
+        if bases and set(bases[:1]) <= set(arrays):
+            return None, "names_its_array"  # `a[i]`, `*(a + i)` on a declared array `a` can only touch `a`
+        return f"`{lval}` goes through the pointer `{bases[0] if bases else lval}`: needs what it can point to", None
+
+    return None, "unknown_family"
+
+
+def select(rows: list[dict]) -> tuple[list[dict], dict]:
+    """Keep the tasks with a reason, one per fact they test, with a `reason` field; report the rest by rule."""
+    answers: dict[str, set[str]] = {}
+    for row in rows:
+        answers.setdefault(row["prompt"], set()).add(json.dumps(row["answer"]))
+    kept, dropped, prompts, keys = [], Counter(), set(), set()
+    for row in rows:
+        family = row["family"]
+        if len(answers[row["prompt"]]) > 1:
+            dropped[(family, "conflicting_answers")] += 1
+            continue
+        if row["prompt"] in prompts:
+            dropped[(family, "repeated_question")] += 1
+            continue
+        why, key = reason(row)
+        if why is None:
+            dropped[(family, key)] += 1
+            continue
+        if key is not None and key in keys:
+            dropped[(family, "same_fact_as_another")] += 1
+            continue
+        prompts.add(row["prompt"])
+        if key is not None:
+            keys.add(key)
+        kept.append({**row, "reason": why})
+    report: dict[str, dict[str, int]] = {}
+    for (family, rule), n in sorted(dropped.items()):
+        report.setdefault(family, {})[rule] = n
+    return kept, report
