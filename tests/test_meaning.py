@@ -108,3 +108,11 @@ def test_select_drops_repeats_conflicts_and_same_fact():
     assert report == {"reachability": {"repeated_question": 1, "same_fact_as_another": 1, "mid_statement": 1},
                       "runtime_error": {"conflicting_answers": 2}}
     assert all(r["reason"] for r in kept)
+
+
+def test_blank_keeps_every_line():
+    text = 'char c = \'\n/* x */ "a\\\nb" // c\nputs("{");\n'
+    out = meaning.blank(text)
+    assert out.count("\n") == text.count("\n") and "{" not in out and "x" not in out
+    for unterminated in ("char c = '\nint x;\n", 'puts("abc\nint x;\n'):
+        assert meaning.blank(unterminated).count("\n") == 2

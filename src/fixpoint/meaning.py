@@ -62,11 +62,15 @@ def blank(text: str) -> str:
             out.append("\n" * text.count("\n", i, j) or " ")
             i = j
         elif c in "\"'":
-            j = i + 1
+            j, spliced = i + 1, 0
             while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            out.append(c + c)
-            i = j + 1
+                if text[j] == "\\" and j + 1 < n:
+                    spliced += text[j + 1] == "\n"  # a backslash-newline inside the literal
+                    j += 2
+                else:
+                    j += 1
+            out.append(c + c + "\n" * spliced)
+            i = j + 1 if j < n and text[j] == c else j  # an unterminated literal ends before its newline
         else:
             out.append(c)
             i += 1
@@ -93,8 +97,9 @@ class Code:
 
     def __post_init__(self):
         first, last = min(self.lines), max(self.lines)
-        joined = blank("\n".join(self.lines.get(n, "") for n in range(first, last + 1)))
-        self.text = dict(zip(range(first, last + 1), joined.split("\n")))
+        joined = blank("\n".join(self.lines.get(n, "") for n in range(first, last + 1))).split("\n")
+        assert len(joined) == last - first + 1, "blank() must keep every line"
+        self.text = dict(zip(range(first, last + 1), joined))
         self.open_at, self.braceless, self.functions = {}, set(), {}
         stack: list[Block] = []
         start: list[int] = []
@@ -351,7 +356,10 @@ def select(rows: list[dict]) -> tuple[list[dict], dict]:
         if row["prompt"] in prompts:
             dropped[(family, "repeated_question")] += 1
             continue
-        why, key = reason(row)
+        try:
+            why, key = reason(row)
+        except (AssertionError, IndexError, KeyError, ValueError):  # counted in the report, so a parser bug shows
+            why, key = None, "unparsed"
         if why is None:
             dropped[(family, key)] += 1
             continue
