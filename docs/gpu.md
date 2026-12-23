@@ -103,3 +103,23 @@ This rsyncs `<src>/runs/` into local `runs/` and the LLM generations in `<src>/c
 - **GPU selection / overrides:** Set `NUM_GPUS=N` to cap how many GPUs `m1` uses (default: count from `nvidia-smi -L`). Set `FORCE=1` only if an existing GPU process reported by `nvidia-smi` is expected and safe to share the host with.
 - **Corrupted partial output:** If a run crashed while writing `score.json` or a scored JSON file, remove that run's directory before rerunning so it is recomputed cleanly.
 - **REval and CRUXEval-X outputs** stay under `code-bench/runs/llm/{reval,cruxeval-x}/CodeLlama-7b-Instruct-hf/`; a run counts as finished when its `score.json` exists. CRUXEval-X's comparable number is `aligned_scores` (the 501 problems present in all 19 languages); `scores` is diagnostic.
+
+## Kaggle (free tier)
+
+The same M1 runs on Kaggle's free GPU T4 x2 sessions: 12 hours at most per session, and about 30 hours a week
+shared by the account's sessions. Free tier only: `scripts/kaggle/push.sh` always asks for GPU T4 x2, never a paid
+machine. It needs the `kaggle` CLI signed in (`~/.kaggle`) and a phone-verified account (for GPU and internet).
+
+```bash
+uv run python scripts/kaggle/plan.py --done <finished indices>   # sessions of at most 10 h per GPU, seed 42 first
+bash scripts/kaggle/push.sh m1-s0 "12 15 18 21 0 3 36 39"        # one private kernel per session
+bash scripts/kaggle/fetch.sh m1-s0                               # runs/ into this checkout, then the summary
+```
+
+Each kernel clones the public repository at a pushed commit (origin/main by default), builds the `traced` env and
+downloads the data (3 minutes), and runs `scripts/gpu/run.sh m1` on its indices, one GPU per index parity. `runs/`
+lives in `/kaggle/working`, which Kaggle saves, and every score is also printed to the log as a `RESULT` line.
+The 2026-12-23 smoke session ran two D2A runs in parallel in 24 minutes, so the 60 TRACED-suite runs need about
+57 session-hours. The three PrimeVul runs (10 epochs over 175k functions) do not fit a 12-hour session.
+A collaborator can run a session on their own account, from the `kernel.py` that `NO_PUSH=1 scripts/kaggle/push.sh` writes, and
+share the kernel with ours; `scripts/kaggle/fetch.sh <owner>/<kernel>` then reads it.

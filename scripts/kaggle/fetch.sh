@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Download one Kaggle kernel's runs/ into this checkout's runs/ (no model weights) and print the M1 summary.
+#   scripts/kaggle/fetch.sh <name>             (the name given to push.sh, on our account)
+#   scripts/kaggle/fetch.sh <owner>/<kernel>   (a kernel a collaborator shared with our account)
+set -euo pipefail
+name=${1:?name}
+root=$(git rev-parse --show-toplevel)
+if [[ $name == */* ]]; then
+  ref=$name; name=${name//\//-}
+else
+  ref=$(kaggle config view | sed -n 's/^- username: //p')/fixpoint-$name
+fi
+kaggle kernels status "$ref"
+dir=$(mktemp -d)
+kaggle kernels output "$ref" -p "$dir" -o -q
+[[ -d $dir/runs ]] || { echo "no runs/ in the kernel output (see $dir)" >&2; exit 1; }
+mkdir -p "$root/runs"
+# failed.txt and revision.txt are per session: keep every session's, instead of the last one fetched.
+rsync -a --exclude='*.bin' --exclude='*.safetensors' --exclude='*.pt' --exclude='*.pth' \
+  --exclude='checkpoint-*/' --exclude='/revision.txt' --exclude='/m1/failed.txt' "$dir/runs/" "$root/runs/"
+[[ -f $dir/runs/revision.txt ]] && cp "$dir/runs/revision.txt" "$root/runs/kaggle-$name-revision.txt"
+if [[ -f $dir/runs/m1/failed.txt ]]; then
+  mkdir -p "$root/runs/m1"
+  { cat "$dir/runs/m1/failed.txt"; cat "$root/runs/m1/failed.txt" 2>/dev/null || true; } | sort -u > "$dir/failed"
+  mv "$dir/failed" "$root/runs/m1/failed.txt"
+fi
+cp "$dir"/*.log "$root/runs/kaggle-$name.log" 2>/dev/null || true
+cd "$root" && uv run python scripts/gpu/summary.py
