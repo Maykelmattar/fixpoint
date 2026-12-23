@@ -96,8 +96,22 @@ own trainer not to copy that. With the loop reused, both Fixpoint arms (static f
 as TRACED had it. The effect is a few updates per epoch on part of a batch, with the loss scaled by 1/64. We keep
 it, because matching TRACED's recipe is the point of Phase 3.
 
-The step count follows TRACED too: 10 epochs at effective batch 1,024 over the packed blocks. 1,190 steps is only
-the unpacked upper bound (K5 note 2). The pre-registration states the resulting count.
+## Budget: K5's
+
+The budget follows K5 (decision of 2026-12-19), not TRACED's packed count:
+- one program per sequence (`pretrain.py` packs only with `--pack`);
+- 1,190 optimizer steps at effective batch 1,024, max length 1,024;
+- the learning rate picked from {2e-5, 5e-5} by a validation rule fixed in the pre-registration.
+
+`scripts/kaggle/pretrain_job.sh` runs one arm at one rate in one Kaggle session: 8 per device x 2 T4 x 64
+accumulation, the same layout for every arm. It does not resume, because TRACED's step resume miscounts under
+accumulation and its epoch resume restarts the step count. A cut run is rerun from the start.
+
+A CPU test on Kaggle (24 programs, 2 steps, `inverse_sqrt`) ran TRACED's environment end to end:
+- all seven losses are finite;
+- the saved model reloads with its seven heads.
+
+UniXcoder's checkpoint has no MLM head, so that head starts random, as it did for TRACED.
 
 ## Not yet
 

@@ -46,7 +46,7 @@ LINE_HEADS = {
     "branch": {"BOTH": 0, "ONLY_TRUE": 1, "ONLY_FALSE": 2, "NEITHER": 3},
     "rte": {"PROVED": 0, "MAY_FAIL": 1},
 }
-SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}}
+SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}, "pack": False}
 
 
 def head_loss(logits, labels, weight=None):
@@ -99,7 +99,8 @@ FEATURES = {"var_type_seq": "var_type_labels", "value_type_seq": "value_type_lab
 
 def process(args, tokenizer, examples):
     """TRACED's process_quantized_value for six label sequences: the same filter (on TRACED's three sequences),
-    word-to-token alignment by `Ġ`, entry variables in front, and packing into blocks of --max_seq_length."""
+    word-to-token alignment by `Ġ` and entry variables in front. Then one program per sequence, cut at
+    --max_seq_length (K5: unpacked examples), or with --pack, TRACED's packing into blocks of --max_seq_length."""
     keep = [i for i in range(len(examples["src_seq"]))
             if all(len(set(examples[k][i].split())) > 1 for k in ("var_type_seq", "value_type_seq", "abstract_value_seq"))]
     tokenized = tokenizer([examples["src_seq"][i] for i in keep])
@@ -127,6 +128,8 @@ def process(args, tokenizer, examples):
     names = ["input_ids", "attention_mask"] + list(FEATURES.values())
     features = {name: [] for name in names}
     buffer = {name: [] for name in names}
+    if not SETTINGS["pack"]:
+        return {name: [sample[name][:args.max_seq_length] for sample in samples] for name in names}
     for sample in samples:  # as TRACED: concatenate, and cut a block when the next sample would overflow it
         if buffer["input_ids"] and len(buffer["input_ids"]) + len(sample["input_ids"]) > args.max_seq_length:
             for name in names:
@@ -177,9 +180,11 @@ def main() -> None:
     # Decided 2026-12-23 (docs/decisions/2026-12-23-encoder-pretraining-data.md): the line heads are one-sided
     # (99.9% REACHABLE, 99% BOTH), so their classes are weighted by 1/sqrt(frequency); TRACED's heads stay unweighted.
     own.add_argument("--line_class_weights", choices=["none", "inverse_sqrt"], default="inverse_sqrt")
+    own.add_argument("--pack", action="store_true", help="TRACED's packing; K5 fixes unpacked examples")
     mine, rest = own.parse_known_args()
     sys.argv = [sys.argv[0]] + rest
     SETTINGS["weights"] = {name: getattr(mine, f"{name}_weight") for name in LINE_HEADS}
+    SETTINGS["pack"] = mine.pack
     train_file = next((rest[i + 1] for i, a in enumerate(rest) if a == "--train_file"), None)
     if train_file:
         SETTINGS["class_weights"] = class_weights(Path(train_file), mine.line_class_weights)
