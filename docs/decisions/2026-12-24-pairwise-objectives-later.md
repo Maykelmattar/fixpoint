@@ -22,11 +22,12 @@ only as a second prover for `runtime_error`. Its relational invariants, such as 
 - **`dependencies` need new labels.** Our facts are function-level From/Inout. Token-level pairs need a program
   dependence graph over the corpus, for example Frama-C's PDG plugin, and that graph does not exist yet. Pointer
   targets are available from Eva's `address` facts.
-- **`local_safety` and `loop_bound` have no label design yet.**
-  - `local_safety` asks whether a check holds for every caller of its function (WP + RTE).
-  - `loop_bound` is the Loop plugin's estimate of a loop's iterations. It is often unbounded (2147483647) or reads off
-    the header.
-  - Both were sparse in the Phase 2 tasks: fewer than 50 facts per project (`2026-12-23-meaningful-questions.md`).
+- **`local_safety` has no facts in the corpus.** It asks whether a check holds for every caller of its function, and
+  it needs WP + RTE. The CodeNet corpus was extracted with Eva only (`configs/p2_codenet.yaml`: `wp: false`), so the
+  second version needs a WP run over the corpus first.
+- **`loop_bound` has data but no label design.** It has 21,674 Phase 2 tasks, but it is the Loop plugin's estimate:
+  about 10% of its answers mean "no bound found", and many read off the loop header
+  (`2026-12-23-meaningful-questions.md`).
 - **MOPSA's relational facts** link pairs of variables, as dependencies do, and need the same pairwise head.
 
 **What this means for the claims.** The paper reports E2 as Fixpoint with 4 of the 8 families. No E2 result is

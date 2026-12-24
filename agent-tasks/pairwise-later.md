@@ -1,6 +1,6 @@
 ---
 id: pairwise-later
-title: "Decision: pointer targets and dependencies in a second encoder version, after E2"
+title: "Decision: the fact families E2 leaves out go in a second encoder version, after E2"
 milestone: M3
 plan_sections: ["Phase 3: Training objectives and recipe"]
 experiments: [E2]

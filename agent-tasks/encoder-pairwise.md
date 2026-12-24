@@ -17,7 +17,9 @@ families that E2 leaves out, plus one candidate the owner asked for:
 - **`dependencies`:** statement-level control and data dependence from a program dependence graph (for example
   Frama-C's PDG plugin), as pairwise token objectives.
 - **`pointer_targets`:** from Eva's `address` facts, as pairwise token objectives.
-- **`local_safety` and `loop_bound`:** a label design for each, or a recorded reason to leave it out.
+- **`local_safety`:** a WP + RTE run over the corpus (Phase 2 ran Eva only), then a label design, or a recorded reason
+  to leave it out.
+- **`loop_bound`:** a label design from the existing Loop plugin facts, or a recorded reason to leave it out.
 - **Candidate, from the owner (2026-12-24):** MOPSA's relational invariants (for example `i < n`), measured on a sample
   before deciding.
 
