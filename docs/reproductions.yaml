@@ -1,7 +1,114 @@
-# PLAN.md, Current state of the repository, one run per model
-- {target: traced-d2a, seeds: {42: 60.7}, explanation: null, used_in_results: false}
-- {target: unixcoder-d2a, seeds: {42: 60.4}, explanation: null, used_in_results: false}
-- {target: traced-devign, seeds: {42: 64.6}, explanation: null, used_in_results: false}
-- {target: unixcoder-devign, seeds: {42: 65.8}, explanation: null, used_in_results: false}
-- {target: traced-reveal, seeds: {42: 45.1}, explanation: null, used_in_results: false}
-- {target: unixcoder-reveal, seeds: {42: 44.1}, explanation: null, used_in_results: false}
+- target: traced-d2a
+  seeds:
+    42: 61.8
+    44: 58.9
+  explanation: null
+  used_in_results: false
+- target: unixcoder-d2a
+  seeds:
+    42: 60.2
+    44: 59.1
+  explanation: null
+  used_in_results: false
+- target: traced-devign
+  seeds:
+    42: 65.5
+  explanation: null
+  used_in_results: false
+- target: unixcoder-devign
+  seeds:
+    42: 64.9
+  explanation: null
+  used_in_results: false
+- target: traced-reveal
+  seeds:
+    42: 45.8
+    43: 40.6
+  explanation: null
+  used_in_results: false
+- target: unixcoder-reveal
+  seeds:
+    42: 43.7
+    43: 40.2
+  explanation: null
+  used_in_results: false
+- target: codebert-d2a
+  seeds:
+    42: 62.5
+    43: 60.2
+    44: 61.2
+  explanation: null
+  used_in_results: false
+- target: graphcodebert-d2a
+  seeds:
+    42: 58.1
+    43: 59.7
+    44: 60.4
+  explanation: null
+  used_in_results: false
+- target: codebert-devign
+  seeds:
+    42: 63.3
+    43: 63.6
+  explanation: null
+  used_in_results: false
+- target: graphcodebert-devign
+  seeds:
+    42: 64.0
+    43: 63.5
+  explanation: null
+  used_in_results: false
+- target: codebert-poj104
+  seeds:
+    42: 85.4
+  explanation: null
+  used_in_results: false
+- target: graphcodebert-poj104
+  seeds:
+    42: 89.8
+  explanation: null
+  used_in_results: false
+- target: traced-poj104
+  seeds:
+    42: 87.1
+  explanation: null
+  used_in_results: false
+- target: unixcoder-poj104
+  seeds:
+    42: 88.6
+  explanation: null
+  used_in_results: false
+- target: codebert-reveal
+  seeds:
+    42: 36.8
+  explanation: null
+  used_in_results: false
+- target: graphcodebert-reveal
+  seeds:
+    42: 44.8
+  explanation: null
+  used_in_results: false
+- target: codebert-reveal-full
+  seeds:
+    42: 42.7
+    43: 41.2
+  explanation: null
+  used_in_results: false
+- target: graphcodebert-reveal-full
+  seeds:
+    42: 44.0
+    43: 45.2
+  explanation: null
+  used_in_results: false
+- target: traced-reveal-full
+  seeds:
+    42: 42.0
+    43: 43.8
+  explanation: null
+  used_in_results: false
+- target: unixcoder-reveal-full
+  seeds:
+    42: 42.7
+    43: 39.8
+  explanation: null
+  used_in_results: false
