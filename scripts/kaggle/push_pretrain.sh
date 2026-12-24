@@ -13,7 +13,9 @@ user=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p')
 [[ -n $user ]] || { echo "kaggle CLI not signed in" >&2; exit 1; }
 name=fixpoint-p3-$arm-${lr/-/m}; [[ ${INIT:-unixcoder} == traced ]] && name=fixpoint-p3-traced-$arm-${lr/-/m}; [[ ${PROBE:-0} == 1 ]] && name=fixpoint-p3-probe
 dir=$(mktemp -d)
-REV=$rev ARM=$arm LR=$lr INIT=${INIT:-unixcoder} PROBE=${PROBE:-0} PROBE_LENGTHS=${PROBE_LENGTHS:-} DATA=/kaggle/input/fixpoint-p3-encoder python3 -I - "$root/scripts/kaggle/pretrain_job.sh" "$dir/kernel.py" <<'PY'
+# The kernel runs the job script of the same commit it checks out, not this working tree's copy.
+git -C "$root" show "$rev:scripts/kaggle/pretrain_job.sh" > "$dir/pretrain_job.sh"
+REV=$rev ARM=$arm LR=$lr INIT=${INIT:-unixcoder} PROBE=${PROBE:-0} PROBE_LENGTHS=${PROBE_LENGTHS:-} DATA=/kaggle/input/fixpoint-p3-encoder python3 -I - "$dir/pretrain_job.sh" "$dir/kernel.py" <<'PY'
 import os, sys
 job, out = sys.argv[1:]
 env = {k: os.environ[k] for k in ("REV", "ARM", "LR", "INIT", "DATA", "PROBE", "PROBE_LENGTHS")}
