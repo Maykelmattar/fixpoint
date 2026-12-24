@@ -23,7 +23,7 @@ the owner's Google AI Pro subscription (none are bought, and never an H100).
   - The "about 40 GB" is a documented figure, not a measurement here. Colab's A100 may have 40 GB, so the probe must
     show that the run fits.
   - The rough estimate before the probe: about 5 h per run × 12 × 9.59 units/h ≈ 600 units, about three months of the
-    allowance. Units expire 90 days after each monthly grant, so the runs would be spread over those months.
+    allowance. Units reportedly expire 90 days after each monthly grant (a third-party figure, not checked), so the runs would be spread over those months.
 - **The owner sees the probe's price before any real run.**
 - **Order:** the six `unixcoder` and `traced` runs need no pretraining and can run first. The six `fixpoint` and
   `mlm` runs follow E2's learning-rate selection.
