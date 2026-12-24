@@ -146,10 +146,13 @@ def portable(path: str) -> str:
 
 
 def mopsa_checks(mopsa_root: str | None, row: dict) -> tuple[str, list[dict]]:
-    """MOPSA's checks for one program from scripts/p2/mopsa_corpus.py: (ran | failed | missing | off, checks)."""
+    """MOPSA's checks for one program from scripts/p2/mopsa_corpus.py: (ran | unsound | failed | missing | off,
+    checks). An unsound run (MOPSA's assumptions) gives no checks."""
     if not mopsa_root:
         return "off", []
     folder = Path(mopsa_root) / row["problem_id"] / row["submission_id"]
+    if (folder / "unsound.json").is_file():
+        return "unsound", []
     if (folder / "checks.json").is_file():
         return "ran", json.loads((folder / "checks.json").read_text())
     return ("failed" if (folder / "error.txt").is_file() else "missing"), []
@@ -270,8 +273,9 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
           f"families balanced to at most {build['balance']:.0%} per answer)",
           f"- analyzer: {(build.get('extraction') or {}).get('frama_c_version', '?')}, Eva "
           f"{' '.join(build.get('eva_args') or ['(unknown: config changed since extraction)'])}"
-          + (f"; MOPSA {build['mopsa'].get('version', '?')} on {mopsa_programs['ran']:,} of the programs used "
-             f"(failed on {mopsa_programs['failed']:,}, missing {mopsa_programs['missing']:,})" if build.get("mopsa") else ""),
+          + (f"; MOPSA {build['mopsa'].get('version', '?')} proofs from {mopsa_programs['ran']:,} of the programs used "
+             f"(unsound run {mopsa_programs['unsound']:,}, failed {mopsa_programs['failed']:,}, "
+             f"missing {mopsa_programs['missing']:,})" if build.get("mopsa") else ""),
           "- runtime_error proofs ('cannot fail', certain): "
           + ", ".join(f"{k} {v:,}" for k, v in sorted(proofs.items())), ""]
     if build["balance"]:

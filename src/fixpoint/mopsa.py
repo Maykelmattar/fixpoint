@@ -75,6 +75,12 @@ def run_mopsa(target: Target, out: Path, timeout: float | None = None) -> Path:
     return report
 
 
+def assumptions(report: Path) -> list:
+    """Where MOPSA chose to analyse unsoundly (an ignored scanf format, its qsort stub, an undefined function's side
+    effects...). A run with any assumption proves nothing: its safe checks may be wrong."""
+    return json.loads(report.read_text()).get("assumptions") or []
+
+
 def check_facts(report: Path) -> list[dict]:
     facts = []
     for check in json.loads(report.read_text()).get("checks", []):

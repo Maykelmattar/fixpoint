@@ -116,11 +116,13 @@ def test_mopsa_proofs_make_runtime_answers_certain(tmp_path):
     lines = sorted({(f["file"], f["line"], f["property_kind"]) for f in unknown if f["kind"] == "property"})
     facts_root, mopsa_root = tmp_path / "facts", tmp_path / "mopsa"
     rows = [place(facts_root, "p1", name, [{**f, "target": name} for f in unknown])
-            for name in ("proved", "failed", "missing")]
+            for name in ("proved", "failed", "missing", "unsound")]
     (mopsa_root / "p1/proved").mkdir(parents=True)
     (mopsa_root / "p1/proved/checks.json").write_text(json.dumps(
         [{"tool": "mopsa", "kind": "check", "function": None, "file": file, "line": line, "check": "Division by zero",
           "rte_kinds": [kind], "status": "safe", "message": ""} for file, line, kind in lines]))
+    (mopsa_root / "p1/unsound").mkdir(parents=True)  # assumptions: its checks, even all safe, prove nothing
+    (mopsa_root / "p1/unsound/unsound.json").write_text(json.dumps([{"message": "ignoring unsupported format"}]))
     (mopsa_root / "p1/failed").mkdir(parents=True)
     (mopsa_root / "p1/failed/error.txt").write_text("RuntimeError('mopsa-c failed')")
     (mopsa_root / "run.json").write_text(json.dumps({"version": "1.2"}))
@@ -131,7 +133,7 @@ def test_mopsa_proofs_make_runtime_answers_certain(tmp_path):
                     "--facts-root", str(facts_root), "--out", str(out), "--jobs", "1", "--balance", "0",
                     "--mopsa-root", str(mopsa_root)], check=True, cwd=ROOT, capture_output=True, text=True)
     programs = {r["submission_id"]: r["mopsa"] for r in read(out / "programs.jsonl")}
-    assert programs == {"proved": "ran", "failed": "failed", "missing": "missing"}
+    assert programs == {"proved": "ran", "failed": "failed", "missing": "missing", "unsound": "unsound"}
     runtime = [t for shard in sorted(out.glob("tasks-*.jsonl")) for t in read(shard) if t["family"] == "runtime_error"]
     proved = [t for t in runtime if t["target"].endswith("proved")]
     others = [t for t in runtime if not t["target"].endswith("proved")]
@@ -139,9 +141,9 @@ def test_mopsa_proofs_make_runtime_answers_certain(tmp_path):
     assert all(t["answer"] is False and t["certain"] and t["proved_by"] == ["mopsa"] for t in proved)
     assert all(t["answer"] is True and not t["certain"] and t["proved_by"] == [] for t in others)
     card = json.loads((out / "data_card.json").read_text())
-    assert card["mopsa_programs"] == {"ran": 1, "failed": 1, "missing": 1}
+    assert card["mopsa_programs"] == {"ran": 1, "failed": 1, "missing": 1, "unsound": 1}
     assert card["runtime_error_proved_by"] == {"mopsa": len(proved), "none": len(others)}
-    assert "MOPSA 1.2 on 1 of the programs used" in (out / "data_card.md").read_text()
+    assert "MOPSA 1.2 proofs from 1 of the programs used (unsound run 1" in (out / "data_card.md").read_text()
 
 
 def test_mopsa_proves_only_the_kinds_it_checks_like_eva(tmp_path):
@@ -225,3 +227,38 @@ def test_mopsa_report_from_an_earlier_run_is_removed(tmp_path, monkeypatch):
     target = Target(name="t", sources=[])
     with pytest.raises(RuntimeError, match="mopsa-c failed"):  # parsed: success false, not a JSON error
         mopsa.run_mopsa(target, tmp_path, timeout=10)
+
+
+def test_mopsa_settles_only_lines_that_hold_whole_statements():
+    """Eva puts a statement's alarms on its first line, MOPSA each check on its own line: `s = p[0] +` / `q[n];`
+    has Eva's `\\valid_read(q + n)` on line 1 and MOPSA's check of q[n] on line 2."""
+    from fixpoint.tasks import mopsa_settles
+
+    source = ["  s = p[0] +", "      q[n];", "  t = r[k]; // done (really)", "  for (i = 0; i < n; i++) {",
+              "  f(a,", "  if (x) y = 10 / d; else {", '  printf("%d)\\n", z);']
+    assert not mopsa_settles("mem_access", "\\valid_read(q + n)", source, 1)
+    assert mopsa_settles("mem_access", "\\valid_read(r + k)", source, 3)
+    assert mopsa_settles("signed_overflow", "i + 1 ≤ 2147483647", source, 4)
+    assert not mopsa_settles("mem_access", "\\valid_read(a)", source, 5)
+    assert mopsa_settles("division_by_zero", "d ≢ 0", source, 6)
+    assert mopsa_settles("signed_overflow", "z + 1 ≤ 2147483647", source, 7)  # a parenthesis inside a literal
+    assert not mopsa_settles("index_bound", "k < 10", source, 3)
+    assert not mopsa_settles("signed_overflow", "a / b ≤ 2147483647", source, 3)
+    const = ["const int c = 1;", "  *p = 2;"]  # MOPSA lets a write to a const object pass
+    assert not mopsa_settles("mem_access", "\\valid(p)", const, 2)
+    assert mopsa_settles("mem_access", "\\valid_read(p)", const, 2)
+
+
+def test_mopsa_corpus_moves_cached_results_with_assumptions_to_unsound(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts/p2"))
+    import mopsa_corpus
+
+    for name, found in (("sound", []), ("assumed", [{"message": "qsort stub does not update the array argument"}])):
+        out = tmp_path / name
+        out.mkdir()
+        (out / "checks.json").write_text("[]")
+        (out / "mopsa.json").write_text(json.dumps({"success": True, "assumptions": found, "checks": []}))
+    assert mopsa_corpus.one(tmp_path / "no.yaml", tmp_path / "sound", 1) == ("sound", False)
+    assert mopsa_corpus.one(tmp_path / "no.yaml", tmp_path / "assumed", 1) == ("unsound", False)
+    assert not (tmp_path / "assumed/checks.json").exists() and (tmp_path / "assumed/unsound.json").is_file()
+    assert mopsa_corpus.one(tmp_path / "no.yaml", tmp_path / "assumed", 1) == ("unsound", False)
