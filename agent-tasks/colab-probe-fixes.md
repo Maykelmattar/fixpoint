@@ -18,7 +18,7 @@ The `KAGGLE_USERNAME` secret ended in a line break, so the dataset id became `ma
 
 # Probe measurements (L4, 4 x 1 x 256, synthetic programs with the corpus's length distribution)
 - Exit status 0. Peak GPU memory 12,424 of 23,034 MiB.
-- 4 optimizer steps took 307 s. TRACED's loop steps at micro-batch 0 and then every 256, so this is 769 micro-batches
+- 4 optimizer steps took 307 s: the training progress bar (`4/4 [05:07]`), from "Running training" at 12:45:25 to evaluation at 12:50:33, without setup (the whole job took 485 s). TRACED's loop steps at micro-batch 0 and then every 256, so this is 769 micro-batches
   at about 0.40 s each.
 - A full run (1,190 steps, about 304,400 micro-batches) would take about 34 h on an L4.
 - The A100 time is still to be measured. A probe on an A100 gives it before any real run.
