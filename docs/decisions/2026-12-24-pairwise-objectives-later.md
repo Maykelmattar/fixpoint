@@ -25,9 +25,10 @@ only as a second prover for `runtime_error`. Its relational invariants, such as 
 - **`local_safety` has no facts in the corpus.** It asks whether a check holds for every caller of its function, and
   it needs WP + RTE. The CodeNet corpus was extracted with Eva only (`configs/p2_codenet.yaml`: `wp: false`), so the
   second version needs a WP run over the corpus first.
-- **`loop_bound` has data but no label design.** It has 21,674 Phase 2 tasks, but it is the Loop plugin's estimate:
-  about 10% of its answers mean "no bound found", and many read off the loop header
-  (`2026-12-23-meaningful-questions.md`).
+- **`loop_bound` has data but no label design.** It has 21,674 Phase 2 tasks, after the meaningful-question rules
+  dropped 33,196 bounds that read off the loop header and 7,148 loops with no bound found
+  (`data/p2/tasks/data_card.md`). It is the Loop plugin's estimate, so none of its answers is certain, and a count
+  needs a quantized label design for the encoder.
 - **MOPSA's relational facts** link pairs of variables, as dependencies do, and need the same pairwise head.
 
 **What this means for the claims.** The paper reports E2 as Fixpoint with 4 of the 8 families. No E2 result is
