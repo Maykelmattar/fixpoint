@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Runs on a Colab A100 (notebooks/colab_primevul.ipynb): one PrimeVul fine-tuning run of E2, with the authors' recipe
+# as code-bench/benchmarks/primevul/run.sh has it (docs/decisions/2026-12-24-primevul-colab.md).
+#   REV=<commit> MODEL=unixcoder|traced|<checkpoint folder> NAME=<arm> SEED=123456|42|43 OUT_ROOT=<dir> bash primevul_job.sh
+#   PROBE=1 ...   200 training steps and one validation pass only: GPU memory peak, time per step and the projected
+#                 time of a full run (train.py --probe-steps), written to <out>/probe.json
+# Output: <OUT_ROOT>/primevul/<NAME>-seed<SEED> with score.json and the predictions (no model weights).
+set -euo pipefail
+: "${REV:?}" "${MODEL:?}" "${NAME:?}" "${SEED:?}" "${OUT_ROOT:?}"
+[[ $SEED == 123456 || $SEED == 42 || $SEED == 43 ]] || { echo "SEED: 123456, 42 or 43 (E2's PrimeVul seeds)" >&2; exit 2; }
+[[ $NAME =~ ^[a-z0-9-]+$ ]] || { echo "NAME: lower-case letters, digits and -" >&2; exit 2; }
+start=$(date +%s)
+stamp() { echo "=== $(date -Iseconds) +$(( $(date +%s) - start ))s $* ==="; }
+
+stamp start; nvidia-smi
+repo=/tmp/fixpoint
+rm -rf "$repo"  # a second run in the same Colab session starts from a fresh clone at $REV
+git clone -q https://github.com/Maykelmattar/fixpoint "$repo"
+git -C "$repo" checkout -q "$REV"
+cd "$repo"
+if ! command -v conda >/dev/null; then
+  mkdir -p /tmp/mm/bin
+  curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C /tmp/mm bin/micromamba
+  export MAMBA_ROOT_PREFIX=/tmp/mm/root
+  cat > /tmp/mm/bin/conda <<'SHIM'
+#!/usr/bin/env bash
+if [[ $1 == create ]]; then shift; exec /tmp/mm/bin/micromamba create -c conda-forge "$@"; fi
+exec /tmp/mm/bin/micromamba "$@"
+SHIM
+  chmod +x /tmp/mm/bin/conda
+  export PATH=/tmp/mm/bin:$PATH
+fi
+stamp env
+bash code-bench/scripts/setup_envs.sh traced
+# fetch_data.sh downloads with `conda run -n codebench gdown`.
+conda env list | awk '{print $1}' | grep -qx codebench || conda create -n codebench python=3.11 -y -q
+conda run -n codebench pip install -q gdown
+stamp data
+targets=primevul; [[ $MODEL == traced ]] && targets="traced primevul"
+bash code-bench/scripts/fetch_data.sh $targets  # sizes and SHA-256 are checked there
+py=$(conda run -n traced which python)
+out=$OUT_ROOT/primevul/$NAME-seed$SEED
+rm -rf "$out"; mkdir -p "$out"
+stamp "primevul $NAME ($MODEL) seed=$SEED probe=${PROBE:-0}"
+set +e
+if [[ ${PROBE:-0} == 1 ]]; then
+  case $MODEL in
+    traced) path=$repo/code-bench/data/raw/traced/ICSE_2024_release_20231110/checkpoints/traced_2e-5 ;;
+    unixcoder) path=microsoft/unixcoder-base-nine ;;
+    *) path=$MODEL ;;
+  esac
+  "$py" code-bench/benchmarks/primevul/train.py --model "$path" --data code-bench/data/primevul --out "$out" \
+    --seed "$SEED" --probe-steps 200 2>&1 | tee "$out/train.log"
+  status=${PIPESTATUS[0]}
+  rm -rf "$out/model"
+else
+  SEED=$SEED PYTHON=$py bash code-bench/benchmarks/primevul/run.sh "$MODEL" "$out" 2>&1 | tee "$out/train.log"
+  status=${PIPESTATUS[0]}
+  [[ $status == 0 && ! -s $out/score.json ]] && status=1
+fi
+set -e
+stamp "done status=$status"
+ls -la "$out"
+exit "$status"

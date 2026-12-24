@@ -1,0 +1,35 @@
+---
+id: primevul-colab
+title: "E2's PrimeVul runs on a Colab A100: notebook, job and probe"
+milestone: M3
+plan_sections: ["Phase 3: Training objectives and recipe"]
+experiments: [E2]
+agent: claude
+risk: medium
+status: in_progress
+blocked_reason: ""
+created: 2026-12-24
+done: ""
+---
+# Goal
+Run E2's 12 PrimeVul fine-tuning runs on a Colab A100 (`docs/decisions/2026-12-24-primevul-colab.md`): 4 arms × 3
+seeds, using the authors' recipe as `code-bench/benchmarks/primevul/run.sh` has it. A probe comes first, and the owner
+sees its unit price before any real run.
+
+# Change
+- **`train.py --probe-steps N`** (default 0, so the registered recipe is unchanged).
+  - It times N training steps (the first 10 are warm-up) and one validation pass.
+  - It records the GPU memory peak.
+  - It projects the full run: its steps, an evaluation every 1,000 steps and at each epoch's end, and the test
+    and paired predictions.
+  - It writes `probe.json` and stops, with no test predictions.
+- **`scripts/colab/primevul_job.sh`:** clones the repository at a pinned commit and sets up the `traced` env. It
+  fetches PrimeVul (sizes and SHA-256 checked), then runs the probe or `run.sh`. It refuses seeds outside E2's.
+- **`notebooks/colab_primevul.ipynb`:** for `fixpoint` and `mlm`, it downloads the selected pretraining kernel's
+  output and checks its sha256 against `select_lr.py`'s. Results (no weights) become the private Kaggle dataset
+  `fixpoint-primevul-<arm>-seed<seed>`, or `fixpoint-primevul-probe`.
+
+# Steps
+1. Probe (`PROBE = True`, `MODEL = "unixcoder"`). Pass: status 0, and a peak memory under the A100's.
+2. Claude prices the 12 runs from `projected_hours` × the A100's units per hour, and the owner decides.
+3. The real runs: `unixcoder` and `traced` at 123456, 42 and 43, then `fixpoint` and `mlm` after the selection.
