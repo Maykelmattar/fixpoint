@@ -23,8 +23,9 @@ four on one layout, otherwise all on Kaggle) needs the real time per step.
 In probe mode the notebook now downloads the encoder data too. It gives the probe's programs the UniXcoder token
 lengths of every 50th training program, through `PROBE_LENGTHS`, which `pretrain_job.sh` already accepts.
 
-Checked locally on the corpus: 2,234 programs, median 151 tokens, 1.8% cut at 1,024. A batch of 4 averages 405
-tokens, 0.40 of the worst case.
+Checked locally on the corpus: 2,234 programs, median 151 tokens, 1.8% cut at 1,024. A batch of 4 averages 409
+tokens with the 4 special tokens, 0.40 of the worst case. Over all rows TRACED keeps, it is about 420, so the probe
+runs about 3% short.
 
 # Acceptance
 - the probe prints its length summary and the time per step in `train.log`.
