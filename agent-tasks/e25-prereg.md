@@ -6,10 +6,10 @@ plan_sections: ["Phase 4: Comparison and ablations", "Experiment matrix"]
 experiments: [E25]
 agent: claude
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 Register E25's encoder comparison before any run: arms, budget, learning-rate rule, decision tasks, the
