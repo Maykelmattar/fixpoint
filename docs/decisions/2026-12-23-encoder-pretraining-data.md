@@ -67,8 +67,9 @@ of fairness rule 6's matched size.
 
 ## Full corpus (built 2026-12-24)
 
-`scripts/p3/encoder_data.py` on the Phase 2 programs, Eva facts and MOPSA checks. The MOPSA proofs use the kinds of
-`tasks.MOPSA_PROVES` (PR #45, `docs/decisions/2026-12-24-mopsa-second-analyzer.md`).
+`scripts/p3/encoder_data.py` on the Phase 2 programs, Eva facts and MOPSA checks. The MOPSA proofs follow PR #45
+(`docs/decisions/2026-12-24-mopsa-second-analyzer.md`): only sound runs, only lines that hold whole statements, and
+only the kinds of `tasks.MOPSA_PROVES`. The data is the private Kaggle dataset `fixpoint-p3-encoder`, version 2.
 
 | | train | valid |
 |---|---:|---:|
@@ -88,7 +89,7 @@ Labels over both splits, in words (`card.json`):
 | `abstract_value_seq` | UNBOUNDED 635,930, NON_NEGATIVE 550,612, POSITIVE 242,603, BOTH_SIGNS 185,091, NOT_NULL 172,293, ZERO 31,051, UNKNOWN 19,494, CONSTANT 15,623, ALPHA 2,494, NOT_ALPHA 2,056, NON_POSITIVE 1,670, NEGATIVE 1,563, NOT_REACHED 1,221, FALSE 178, TRUE 165 |
 | `reach_seq` | REACHABLE 560,096, UNREACHABLE 1,487 |
 | `branch_seq` | BOTH 394,006, ONLY_TRUE 1,576, ONLY_FALSE 678 |
-| `rte_seq` | MAY_FAIL 308,676, PROVED 297,470 |
+| `rte_seq` | MAY_FAIL 311,685, PROVED 294,439 |
 
 As on the sample, `reach_seq` (99.7% REACHABLE) and `branch_seq` (99.4% BOTH) are one-sided, which the class weights
 below address. `rte_seq` is balanced. NULL never occurs. Eva prints a pointer that can only be null as `p ∈ {0}`,
