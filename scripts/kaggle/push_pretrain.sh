@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Push and start one private Kaggle kernel (GPU T4 x2, free quota) that pretrains one encoder arm at one rate.
 #   scripts/kaggle/push_pretrain.sh <fixpoint|mlm> <2e-5|5e-5> [rev]
+#   INIT=traced scripts/kaggle/push_pretrain.sh <fixpoint|mlm> <lr>   from TRACED's checkpoint (E25)
 #   PROBE=1 scripts/kaggle/push_pretrain.sh fixpoint 2e-5   measure GPU memory and speed only (a few minutes)
 # Needs the private dataset of scripts/kaggle/upload_data.sh. Output: kaggle kernels output <user>/fixpoint-p3-<arm>-<lr>
 set -euo pipefail
@@ -10,12 +11,12 @@ rev=$(git -C "$root" rev-parse "${3:-origin/main}")
 git -C "$root" branch -r --contains "$rev" | grep -q . || { echo "$rev is not on origin" >&2; exit 1; }
 user=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p')
 [[ -n $user ]] || { echo "kaggle CLI not signed in" >&2; exit 1; }
-name=fixpoint-p3-$arm-${lr/-/m}; [[ ${PROBE:-0} == 1 ]] && name=fixpoint-p3-probe
+name=fixpoint-p3-$arm-${lr/-/m}; [[ ${INIT:-unixcoder} == traced ]] && name=fixpoint-p3-traced-$arm-${lr/-/m}; [[ ${PROBE:-0} == 1 ]] && name=fixpoint-p3-probe
 dir=$(mktemp -d)
-REV=$rev ARM=$arm LR=$lr PROBE=${PROBE:-0} PROBE_LENGTHS=${PROBE_LENGTHS:-} DATA=/kaggle/input/fixpoint-p3-encoder python3 -I - "$root/scripts/kaggle/pretrain_job.sh" "$dir/kernel.py" <<'PY'
+REV=$rev ARM=$arm LR=$lr INIT=${INIT:-unixcoder} PROBE=${PROBE:-0} PROBE_LENGTHS=${PROBE_LENGTHS:-} DATA=/kaggle/input/fixpoint-p3-encoder python3 -I - "$root/scripts/kaggle/pretrain_job.sh" "$dir/kernel.py" <<'PY'
 import os, sys
 job, out = sys.argv[1:]
-env = {k: os.environ[k] for k in ("REV", "ARM", "LR", "DATA", "PROBE", "PROBE_LENGTHS")}
+env = {k: os.environ[k] for k in ("REV", "ARM", "LR", "INIT", "DATA", "PROBE", "PROBE_LENGTHS")}
 open(out, "w").write(
     "import os, subprocess, sys\n"
     f"env = dict(os.environ, **{env!r})\n"

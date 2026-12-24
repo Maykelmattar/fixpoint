@@ -35,6 +35,9 @@ benchmark_test:
   # Our own held-out evaluation split (v1, and v2 of 2026-12-23: docs/decisions/2026-12-23-meaningful-questions.md)
   - "**/tasks/eval.jsonl"
   - "**/tasks/eval_v2*"
+  # Execution estimation test split (docs/decisions/2026-12-24-execution-estimation.md)
+  - "**/p3/exec/test*"
+  - "**/p3/exec/test/**"
 
 evaluation_projects:
   # Static-facts projects held out by scripts/make_tasks.sh (EVAL_PROJECTS default): sources, facts, tasks, targets.

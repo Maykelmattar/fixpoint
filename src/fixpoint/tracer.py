@@ -23,6 +23,10 @@ GDB = ["gdb", "-nx", "-batch", "-iex", "set debuginfod enabled off", "./program"
 class Trace:
     """Parallel arrays hold pre-line snapshots. Branch counts follow gcov edge order per line.
 
+    `calls` numbers the call each step belongs to, in order of entry; `declared` gives the declaration line of each
+    variable in `values`. `line_coverage` holds gcov's execution count
+    for every line with code (a line without code is absent).
+
     Status "truncated": the run reached max_steps, so the arrays hold its first max_steps steps. It has no exit code,
     partial stdout, no output check and no branch coverage, and a line missing from it may still run later.
     Other failed statuses may hold partial steps for diagnostics only: select traces by status, not by lines.
@@ -33,7 +37,10 @@ class Trace:
     functions: list[str] = field(default_factory=list)
     values: list[dict[str, object]] = field(default_factory=list)
     categories: list[dict[str, str]] = field(default_factory=list)
+    calls: list[int] = field(default_factory=list)
+    declared: list[dict[str, int]] = field(default_factory=list)
     branch_coverage: dict[int, list[int]] = field(default_factory=dict)
+    line_coverage: dict[int, int] = field(default_factory=dict)
     exit_code: int | None = None
     stdout: str = ""
     matched: bool | None = None
@@ -73,15 +80,17 @@ def _run(
         return subprocess.CompletedProcess(args, proc.returncode, output, err)
 
 
-def _branches(output: bytes) -> dict[int, list[int]]:
-    coverage = {}
+def _gcov(output: bytes) -> tuple[dict[int, list[int]], dict[int, int]]:
+    branches, lines = {}, {}
     for file in json.loads(output)["files"]:
         if file["file"] != "program.c":
             continue
         for row in file["lines"]:
+            # gcov lists a line once per function placed on it: sum them.
+            lines[row["line_number"]] = lines.get(row["line_number"], 0) + row["count"]
             if row["branches"]:
-                coverage[row["line_number"]] = [edge["count"] for edge in row["branches"]]
-    return coverage
+                branches.setdefault(row["line_number"], []).extend(edge["count"] for edge in row["branches"])
+    return branches, lines
 
 
 def _collect(work: Path, result: Trace, expected: str | None) -> None:
@@ -92,7 +101,9 @@ def _collect(work: Path, result: Trace, expected: str | None) -> None:
             for step in steps:
                 if not step.endswith("\n"):
                     break
-                line, name, values, categories = json.loads(step)
+                line, name, values, categories, call, declared = json.loads(step)
+                result.calls.append(call)
+                result.declared.append({k: int(v) for k, v in declared.items()})
                 result.lines.append(line)
                 result.functions.append(name)
                 result.values.append(values)
@@ -139,7 +150,8 @@ def trace(source: Path, stdin: str, timeout: float, *, expected: str | None = No
                 result.error = debugger.stderr.decode(errors="replace") or "GDB did not report program exit"
             if result.exit_code == 0:
                 if (work / "program.gcda").exists():
-                    result.branch_coverage = _branches(run(["gcov", "-b", "-t", "-j", "program.c"]).stdout)
+                    gcov = run(["gcov", "-b", "-t", "-j", "program.c"]).stdout
+                    result.branch_coverage, result.line_coverage = _gcov(gcov)
                 else:
                     result.error = "missing coverage counters"
         except subprocess.TimeoutExpired:

@@ -259,3 +259,21 @@ def test_second_call_hides_declarations_until_they_run(tmp_path: Path) -> None:
     for start in calls:  # both calls: s and i are hidden until their lines have run in this call
         assert result.values[start] == {"n": 2}
         assert result.values[start + 1] == {"n": 2, "s": 0}
+
+
+def test_calls_number_each_call_and_declared_lines(tmp_path: Path) -> None:
+    source = tmp_path / "calls.c"
+    source.write_text(
+        "int fact(int n) {\n    if (n <= 1) return 1;\n    return n * fact(n - 1);\n}\n"
+        "int main(void) {\n    int x = fact(2);\n    {\n        int x = 5;\n        x++;\n    }\n    return x - 2;\n}\n"
+    )
+    result = trace(source, "", 10)
+    assert result.status == "traced_ok", result.error
+    # main is call 0; fact(2) is call 1 and fact(1) call 2, recursion at a new frame pointer.
+    steps = list(zip(result.lines, result.calls))
+    assert steps[:5] == [(6, 0), (2, 1), (3, 1), (2, 2), (4, 2)]
+    assert {c for line, c in steps if line == 3} == {1}
+    inner = result.lines.index(9)
+    assert result.declared[inner]["x"] == 8  # the inner x, shadowing main's
+    assert result.declared[result.lines.index(11)]["x"] == 6
+    assert result.line_coverage[2] == 2 and result.line_coverage[9] == 1 and 7 not in result.line_coverage
