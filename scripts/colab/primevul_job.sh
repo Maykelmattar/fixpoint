@@ -39,8 +39,14 @@ stamp data
 targets=primevul; [[ $MODEL == traced ]] && targets="traced primevul"
 bash code-bench/scripts/fetch_data.sh $targets  # sizes and SHA-256 are checked there
 py=$(conda run -n traced which python)
+if [[ $MODEL == traced ]]; then  # the release checkpoint E2 registers (as scripts/kaggle/pretrain_job.sh checks it)
+  ckpt=$repo/code-bench/data/raw/traced/ICSE_2024_release_20231110/checkpoints/traced_2e-5
+  echo "fca0789aaadb423417f23b0ba51d2b1588200d441ba6a2f22baaa094fc1e8329  $ckpt/pytorch_model.bin" | sha256sum -c -
+fi
 out=$OUT_ROOT/primevul/$NAME-seed$SEED
 rm -rf "$out"; mkdir -p "$out"
+printf 'rev %s\nmodel %s\nseed %s\n' "$REV" "$MODEL" "$SEED" > "$out/provenance.txt"
+[[ -f $MODEL/pytorch_model.bin ]] && echo "sha256 $(sha256sum "$MODEL/pytorch_model.bin" | cut -d' ' -f1)" >> "$out/provenance.txt"
 stamp "primevul $NAME ($MODEL) seed=$SEED probe=${PROBE:-0}"
 set +e
 if [[ ${PROBE:-0} == 1 ]]; then

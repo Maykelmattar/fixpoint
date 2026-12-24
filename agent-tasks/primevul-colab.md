@@ -27,9 +27,12 @@ sees its unit price before any real run.
   fetches PrimeVul (sizes and SHA-256 checked), then runs the probe or `run.sh`. It refuses seeds outside E2's.
 - **`notebooks/colab_primevul.ipynb`:** for `fixpoint` and `mlm`, it downloads the selected pretraining kernel's
   output and checks its sha256 against `select_lr.py`'s. Results (no weights) become the private Kaggle dataset
-  `fixpoint-primevul-<arm>-seed<seed>`, or `fixpoint-primevul-probe`.
+  `fixpoint-primevul-<arm>-seed<seed>`, or `fixpoint-primevul-probe`. Each holds `provenance.txt`: the commit,
+  model and seed, plus the checkpoint's sha256 for fixpoint and mlm, whose kernel is in `checkpoint.txt`.
 
 # Steps
-1. Probe (`PROBE = True`, `MODEL = "unixcoder"`). Pass: status 0, and a peak memory under the A100's.
-2. Claude prices the 12 runs from `projected_hours` × the A100's units per hour, and the owner decides.
+1. Probe (`PROBE = True`, `MODEL = "unixcoder"`, on an A100). Pass: status 0, which means 200 steps and a validation
+   pass fit the card. Every batch is padded to 512 tokens, so every step has the same shape.
+2. Claude prices the 12 runs as (`projected_hours` + the job's setup time from its timestamps) × the A100's units per
+   hour × 12, and the owner decides.
 3. The real runs: `unixcoder` and `traced` at 123456, 42 and 43, then `fixpoint` and `mlm` after the selection.

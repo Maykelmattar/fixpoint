@@ -128,18 +128,18 @@ def main():
 
 def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate, device):
     """The training step of main(), timed over --probe-steps steps (the first 10 are warm-up), then one validation
-    pass. The full run's projection counts len(train) x epochs steps, an evaluation every 1,000 steps and at each
-    epoch's end, and the test and paired predictions as one more validation-sized pass each (their sizes are close)."""
+    pass. A step's time runs from the end of the previous step, so it includes fetching and tokenizing its batch. The
+    full run's projection counts len(train) x epochs steps, an evaluation every 1,000 steps and at each epoch's end,
+    and the test and paired predictions as 1.05 validation passes (25,911 + 1,128 rows against 25,430). It leaves out
+    the job's setup and data loading, which the job's timestamps give."""
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
     model.train()
     times = []
+    last = time.monotonic()
     for step, (inputs, rows) in enumerate(train):
         if step == args.probe_steps:
             break
-        if device.type == "cuda":
-            torch.cuda.synchronize()
-        start = time.monotonic()
         labels = torch.tensor([float(row["target"]) for row in rows], device=device)
         prob = probability(inputs)
         loss = -(torch.log(prob + 1e-10) * labels + torch.log(1 - prob + 1e-10) * (1 - labels)).mean()
@@ -150,7 +150,9 @@ def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate
         optimizer.zero_grad()
         if device.type == "cuda":
             torch.cuda.synchronize()
-        times.append(time.monotonic() - start)
+        now = time.monotonic()
+        times.append(now - last)
+        last = now
     timed = times[10:] or times
     step_s = sum(timed) / len(timed)
     start = time.monotonic()
@@ -158,11 +160,14 @@ def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate
     eval_s = time.monotonic() - start
     steps = len(train) * args.epochs
     evals = steps // 1000 + args.epochs
-    total_h = (steps * step_s + (evals + 2) * eval_s) / 3600
-    peak = torch.cuda.max_memory_allocated() / 2**30 if device.type == "cuda" else float("nan")
+    total_h = (steps * step_s + (evals + 1.05) * eval_s) / 3600
+    cuda = device.type == "cuda"
+    peak = torch.cuda.max_memory_allocated() / 2**30 if cuda else float("nan")
+    reserved = torch.cuda.max_memory_reserved() / 2**30 if cuda else float("nan")
     gpu = torch.cuda.get_device_name() if device.type == "cuda" else "cpu"
     total = torch.cuda.get_device_properties(0).total_memory / 2**30 if device.type == "cuda" else float("nan")
     result = {"gpu": gpu, "gpu_memory_gib": round(total, 1), "peak_memory_gib": round(peak, 1),
+              "peak_reserved_gib": round(reserved, 1),
               "probe_steps": len(times), "seconds_per_step": round(step_s, 4), "steps": steps,
               "seconds_per_validation": round(eval_s, 1), "evaluations": evals, "projected_hours": round(total_h, 2)}
     (args.out / "probe.json").write_text(json.dumps(result, indent=2) + "\n")
