@@ -2,7 +2,8 @@
 # Runs on a Kaggle session: fine-tune and test encoders on execution estimation with scripts/p3/exec_finetune.py.
 #   REV=<commit> MODELS="unixcoder traced ..." TASKS="coverage value" SEEDS="42 43 44" DATA=/kaggle/input/<dataset> \
 #     [EPOCHS=2] [TRAIN=<max train examples>] [SMOKE=1] bash exec_job.sh
-# A model is unixcoder, traced (the release's traced_2e-5), or a folder with a checkpoint (a pretraining output).
+# A model is unixcoder, traced (the release's traced_2e-5), a folder with a checkpoint, or name=glob: the one folder
+# with pytorch_model.bin that the glob matches (a pretraining output mounted from a kernel source), run as `name`.
 # SMOKE=1 uses 64 examples per split, one epoch, on whatever device the session has (a CPU session uses no GPU quota).
 # Results: /kaggle/working/runs/exec/<model>-<task>-seed<seed>/result.json, also printed as RESULT lines.
 set -euo pipefail
@@ -45,10 +46,20 @@ extra=(); [[ ${SMOKE:-0} == 1 ]] && { extra=(--smoke); EPOCHS=1; }
 [[ -n ${TRAIN:-} ]] && extra+=(--max_train_samples "$TRAIN")
 nvidia-smi >/dev/null 2>&1 && extra+=(--fp16)
 status=0
-for model in $MODELS; do
+resolve() {  # the one checkpoint folder matching a glob
+  local -a hits=(); local p
+  shopt -s globstar nullglob
+  for p in $1; do [[ -f $p/pytorch_model.bin ]] && hits+=("$p"); done
+  shopt -u globstar nullglob
+  (( ${#hits[@]} == 1 )) || { echo "$1: ${#hits[@]} checkpoints: ${hits[*]}" >&2; return 1; }
+  echo "${hits[0]}"
+}
+read -r -a models <<< "$MODELS"  # no glob expansion here: resolve() does it
+for model in "${models[@]}"; do
   case $model in
     unixcoder) path=microsoft/unixcoder-base-nine ;;
     traced) path=$repo/code-bench/data/raw/traced/ICSE_2024_release_20231110/checkpoints/traced_2e-5 ;;
+    *=*) path=$(resolve "${model#*=}") || { status=1; continue; }; model=${model%%=*}; echo "$model: $path" ;;
     *) path=$model ;;
   esac
   for task in $TASKS; do
