@@ -104,9 +104,11 @@ def summarize(target: dict, record: dict) -> dict:
     mean = statistics.mean(values) if values else None
     std = statistics.stdev(values) if len(values) > 1 else (0 if values else None)
     passed = None
+    # PLAN's band is max(1, 2 sd) over three seeds; with fewer, the spread of one or two runs would only widen it.
+    band = max(1.0, 2 * std) if len(values) >= 3 else 1.0
     if mean is not None and target["published"] is not None:
-        passed = abs(mean - target["published"]) <= max(1.0, 2 * std)
-    return {**target, **record, "mean": mean, "std": std, "n": len(values), "passed": passed}
+        passed = abs(mean - target["published"]) <= band
+    return {**target, **record, "mean": mean, "std": std, "n": len(values), "band": band, "passed": passed}
 
 
 def reproduction(state: State) -> list[DriftItem]:
@@ -116,7 +118,7 @@ def reproduction(state: State) -> list[DriftItem]:
             "red" if row.get("used_in_results") else "amber",
             row["id"],
             "docs/reproductions.yaml",
-            f"Mean {row['mean']:.3g} outside tolerance ±{max(1, 2 * row['std']):.3g} of {row['published']}",
+            f"Mean {row['mean']:.3g} outside tolerance ±{row['band']:.3g} of {row['published']}",
         )
         for row in state["reproductions"]
         if row["passed"] is False and not row.get("explanation")

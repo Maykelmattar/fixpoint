@@ -1,30 +1,114 @@
+- target: codebert-d2a
+  n_test: 618
+  metric: Acc
+  seeds:
+    42: 62.45954692556634
+    43: 60.19417475728155
+    44: 61.165048543689316
+- target: graphcodebert-d2a
+  n_test: 618
+  metric: Acc
+  seeds:
+    42: 58.090614886731395
+    43: 59.70873786407766
+    44: 60.35598705501618
 - target: traced-d2a
   n_test: 618
   metric: Acc
   seeds:
-    42: 60.7
+    42: 61.81229773462783
+    44: 58.89967637540453
 - target: unixcoder-d2a
   n_test: 618
   metric: Acc
   seeds:
-    42: 60.4
+    42: 60.19417475728155
+    44: 59.06148867313916
+- target: codebert-devign
+  n_test: 2732
+  metric: Acc
+  seeds:
+    42: 63.28696925329429
+    43: 63.61639824304539
+- target: graphcodebert-devign
+  n_test: 2732
+  metric: Acc
+  seeds:
+    42: 63.98243045387994
+    43: 63.50658857979502
 - target: traced-devign
   n_test: 2732
   metric: Acc
   seeds:
-    42: 64.6
+    42: 65.48316251830161
 - target: unixcoder-devign
   n_test: 2732
   metric: Acc
   seeds:
-    42: 65.8
+    42: 64.86090775988286
+- target: codebert-poj104
+  n_test: 12000
+  metric: MAP@R
+  seeds:
+    42: 85.42
+- target: graphcodebert-poj104
+  n_test: 12000
+  metric: MAP@R
+  seeds:
+    42: 89.75999999999999
+- target: traced-poj104
+  n_test: 12000
+  metric: MAP@R
+  seeds:
+    42: 87.06
+- target: unixcoder-poj104
+  n_test: 12000
+  metric: MAP@R
+  seeds:
+    42: 88.6
+- target: codebert-reveal
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 36.80195280040067
+- target: graphcodebert-reveal
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 44.77194777920552
 - target: traced-reveal
   n_test: 4535
   metric: F1
   seeds:
-    42: 45.1
+    42: 45.77607843771912
+    43: 40.56289914473856
 - target: unixcoder-reveal
   n_test: 4535
   metric: F1
   seeds:
-    42: 44.1
+    42: 43.732841420617554
+    43: 40.21114721634221
+- target: codebert-reveal-full
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 42.71236780612146
+    43: 41.23373945077653
+- target: graphcodebert-reveal-full
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 43.955557259920084
+    43: 45.16957947307133
+- target: traced-reveal-full
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 41.974821729951444
+    43: 43.783294059504684
+- target: unixcoder-reveal-full
+  n_test: 4535
+  metric: F1
+  seeds:
+    42: 42.69923840755867
+    43: 39.83353971766371
