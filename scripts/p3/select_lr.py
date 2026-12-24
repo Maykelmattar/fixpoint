@@ -11,6 +11,7 @@ refused.
 """
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -30,6 +31,8 @@ def final_loss(run: Path, arm: str) -> float:
         raise SystemExit(f"{run}: expected one 'Total optimization steps = {STEPS}', found {total}")
     if not DONE.search(log):
         raise SystemExit(f"{run}: the progress bar never reached {STEPS}/{STEPS}")
+    if re.search(rf"\b{STEPS + 1}/{STEPS} \[", log):  # an extra epoch's step past the budget
+        raise SystemExit(f"{run}: the loop stepped past {STEPS}")
     if not (run / "pytorch_model.bin").is_file():
         raise SystemExit(f"{run}: no pytorch_model.bin (the run did not save its final model)")
     evals = EVAL.findall(log)
@@ -45,8 +48,13 @@ def final_loss(run: Path, arm: str) -> float:
 def select(arm: str, runs: dict[str, Path]) -> dict:
     losses = {rate: final_loss(runs[rate], arm) for rate in RATES}
     chosen = "5e-5" if losses["5e-5"] < losses["2e-5"] else "2e-5"  # ties go to 2e-5
+    digest = hashlib.sha256()
+    with (runs[chosen] / "pytorch_model.bin").open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    # Fine-tuning records the same digest in each run's model_path.txt, so a re-run pretraining kernel shows up.
     return {"arm": arm, "objective": "total" if arm == "fixpoint" else "mlm", "losses": losses, "lr": chosen,
-            "checkpoint": str(runs[chosen])}
+            "checkpoint": str(runs[chosen]), "sha256": digest.hexdigest()}
 
 
 def main() -> None:

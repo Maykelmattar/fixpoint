@@ -310,6 +310,10 @@ echo "Fake nvidia-smi table"
         bin_dir / "uv",
         f"""#!/usr/bin/env bash
 set -euo pipefail
+if [[ $* == *"--root"* ]]; then
+  echo runs/m1
+  exit 0
+fi
 if [[ $* == *"--list"* ]]; then
   for i in 0 1 2 3 4 5; do
     printf '%d\\tdevign\\tunixcoder\\t%d\\n' "$i" "$((42 + i))"

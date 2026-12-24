@@ -123,3 +123,25 @@ def test_push_passes_the_matrix_and_kernel_sources(tmp_path):
     meta = json.loads((folder / "kernel-metadata.json").read_text())
     assert meta["kernel_sources"] == ["me/fixpoint-p3-fixpoint-2em5", "me/fixpoint-p3-mlm-2em5"]
     assert "MATRIX_CONFIG='configs/e2_finetune.yaml'" in (folder / "kernel.py").read_text()
+
+
+def test_select_lr_refuses_a_step_past_the_budget_and_records_the_checkpoint(tmp_path):
+    write_run(tmp_path / "over", total=1.0, mlm=1.0)
+    with (tmp_path / "over/train.log").open("a") as log:
+        log.write("100%|##########| 1191/1190 [6:02:00<00:00, 18.2s/it]\n")
+    write_run(tmp_path / "good", total=2.0, mlm=2.0)
+    with pytest.raises(SystemExit, match="past 1190"):
+        select_lr.select("fixpoint", {"2e-5": tmp_path / "over", "5e-5": tmp_path / "good"})
+    write_run(tmp_path / "good2", total=3.0, mlm=3.0)
+    chosen = select_lr.select("fixpoint", {"2e-5": tmp_path / "good", "5e-5": tmp_path / "good2"})
+    assert chosen["sha256"] == m1.checksum(str(tmp_path / "good")).split()[1]
+
+
+def test_each_matrix_has_its_own_root():
+    def root(config):
+        return subprocess.run([sys.executable, str(ROOT / "scripts/cluster/m1_encoders.py"), "--root"], check=True,
+                              cwd=ROOT, capture_output=True, text=True,
+                              env={"MATRIX_CONFIG": config, "PATH": "/usr/bin:/bin"}).stdout.strip()
+    assert root("configs/m1_encoders.yaml") == "runs/m1"
+    assert root("configs/e2_finetune.yaml") == "runs/e2"
+    assert "runs/m1" not in (ROOT / "scripts/gpu/run.sh").read_text().replace("(runs/m1, or", "")

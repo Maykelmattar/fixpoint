@@ -8,6 +8,7 @@ set the output root (`out`, default runs/m1).
 
 import argparse
 import glob
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -39,6 +40,18 @@ def model_path(config: dict, model: str) -> str:
     return hits[0]
 
 
+def checksum(path: str) -> str:
+    """sha256 of a checkpoint folder's pytorch_model.bin, or nothing for a model name."""
+    weights = Path(path) / "pytorch_model.bin"
+    if not weights.is_file():
+        return ""
+    digest = hashlib.sha256()
+    with weights.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return f"sha256 {digest.hexdigest()}\n"
+
+
 def matrix(config: dict | None = None) -> list[tuple[str, str, int]]:
     config = config or load()
     rows = [
@@ -57,8 +70,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--index", type=int)
+    parser.add_argument("--root", action="store_true", help="print the matrix's output root (logs, failed.txt)")
     args = parser.parse_args()
     config = load()
+    if args.root:
+        print(config.get("out", "runs/m1"))
+        return
     rows = matrix(config)
     if args.list:
         for i, (task, model, seed) in enumerate(rows):
@@ -88,7 +105,7 @@ def main() -> None:
     env.update({"SEED": str(seed), "REVEAL_SPLIT": split})
     path = model_path(config, model)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "model_path.txt").write_text(path + "\n")  # which checkpoint this run fine-tuned
+    (out / "model_path.txt").write_text(path + "\n" + checksum(path))  # which checkpoint this run fine-tuned
     print(f"{model}: {path}")
     if task == "primevul":
         command = ["bash", "code-bench/benchmarks/primevul/run.sh", path, str(out)]

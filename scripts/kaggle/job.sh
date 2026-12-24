@@ -46,6 +46,8 @@ stamp "done status=$status"
 found=0
 while IFS= read -r f; do found=$((found + 1)); echo "RESULT $f $(tr -d '\n' < "$f")"; done \
   < <(find /kaggle/working/runs -name 'score.json' -o -name 'result*.json' -o -name 'model_path.txt' | sort)
-[[ -f /kaggle/working/runs/m1/failed.txt ]] && { echo "FAILED indices:"; cat /kaggle/working/runs/m1/failed.txt; }
+for failed in /kaggle/working/runs/*/failed.txt; do
+  [[ -f $failed ]] && { echo "FAILED indices ($failed):"; cat "$failed"; }
+done
 (( found > 0 )) || { echo "no result files under /kaggle/working/runs" >&2; status=1; }
 exit "$status"
