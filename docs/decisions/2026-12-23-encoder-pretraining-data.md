@@ -65,6 +65,35 @@ their own. The variable kind and the value type label every occurrence that has 
 2,457 problems. TRACED pretrained on 121,319 traces of 1,805 problems (K5), so the head-to-head is about 3.5% short
 of fairness rule 6's matched size.
 
+## Full corpus (built 2026-12-24)
+
+`scripts/p3/encoder_data.py` on the Phase 2 programs, Eva facts and MOPSA checks. The MOPSA proofs use the kinds of
+`tasks.MOPSA_PROVES` (PR #45, `docs/decisions/2026-12-24-mopsa-second-analyzer.md`).
+
+| | train | valid |
+|---|---:|---:|
+| programs written | 111,672 | 5,354 |
+| kept by TRACED's filter (each of its three sequences has two or more distinct labels) | 106,732 | 5,048 |
+| words per kept program, median / p90 / p99 | 139 / 394 / 1,371 | 133 / 331 / 970 |
+
+So 1,190 steps of 1,024 examples are about 11.4 epochs of the kept training programs. Programs longer than 1,024
+tokens are cut, as in TRACED.
+
+Labels over both splits, in words (`card.json`):
+
+| head | labels |
+|---|---|
+| `var_type_seq` | basic_type 2,339,250, pointer 187,528, array 7,122 |
+| `value_type_seq` | int 2,314,048, double 86,677, char 60,710, void 10,933, float 10,352, bool 1,531 |
+| `abstract_value_seq` | UNBOUNDED 635,930, NON_NEGATIVE 550,612, POSITIVE 242,603, BOTH_SIGNS 185,091, NOT_NULL 172,293, ZERO 31,051, UNKNOWN 19,494, CONSTANT 15,623, ALPHA 2,494, NOT_ALPHA 2,056, NON_POSITIVE 1,670, NEGATIVE 1,563, NOT_REACHED 1,221, FALSE 178, TRUE 165 |
+| `reach_seq` | REACHABLE 560,096, UNREACHABLE 1,487 |
+| `branch_seq` | BOTH 394,006, ONLY_TRUE 1,576, ONLY_FALSE 678 |
+| `rte_seq` | MAY_FAIL 308,676, PROVED 297,470 |
+
+As on the sample, `reach_seq` (99.7% REACHABLE) and `branch_seq` (99.4% BOTH) are one-sided, which the class weights
+below address. `rte_seq` is balanced. NULL never occurs. Eva prints a pointer that can only be null as `p ∈ {0}`,
+which parses as an integer set, so it gets ZERO.
+
 ## Decided
 
 On 2026-12-23 the project owner accepted:
