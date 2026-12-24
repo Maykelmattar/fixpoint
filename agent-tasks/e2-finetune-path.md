@@ -28,3 +28,11 @@ Have everything that follows E2's four pretraining runs ready before they start.
   fine-tuning drops. Checked on the Kaggle probe's output (2026-12-23).
 - `push.sh` no longer stops when the kaggle CLI is missing. Its `collaborator` fallback was never reached under
   `pipefail`.
+- **CPU smoke on Kaggle** (kernel `fixpoint-exec-e2-smoke` v1, 2026-12-24, rev 2ac196c, no GPU quota): status 0.
+  - Inputs: `push_exec.sh` with `SMOKE=1`, `KERNEL_SOURCES=<user>/fixpoint-p3-probe` and model
+    `fixpoint=/kaggle/input/**/p3/probe`.
+  - The glob found the probe's pretrained checkpoint at Kaggle's newer mount path,
+    `/kaggle/input/notebooks/<user>/fixpoint-p3-probe/p3/probe`.
+  - `TracedModelForCoverage` and `TracedForValue` loaded it. Only the pretraining heads were unused, and only the
+    new classifier started fresh.
+  - Both tasks trained and wrote result.json: 64 examples per split, one epoch.
