@@ -44,8 +44,11 @@ def test_power_analysis_accepts_mapr_and_pc(tmp_path: Path) -> None:
 
 
 def test_seed_42_inputs(tmp_path) -> None:
-    # A copy of the seed-42 planning inputs: collect.py overwrites configs/power_inputs.yaml after the 3-seed sweep.
-    records = yaml.safe_load((ROOT / "docs/reproductions.yaml").read_text())
+    # The seed-42 planning inputs (local RTX 2000 Ada runs, before the Kaggle sweep replaced them in
+    # docs/reproductions.yaml).
+    records = [{"target": t, "seeds": {42: v}} for t, v in [
+        ("traced-d2a", 60.7), ("unixcoder-d2a", 60.4), ("traced-devign", 64.6),
+        ("unixcoder-devign", 65.8), ("traced-reveal", 45.1), ("unixcoder-reveal", 44.1)]]
     sizes = {"d2a": (618, "Acc"), "devign": (2732, "Acc"), "reveal": (4535, "F1")}
     rows = [
         {"target": r["target"], "n_test": sizes[r["target"].split("-")[1]][0],
@@ -176,3 +179,10 @@ def test_collect_without_reproductions_flag_leaves_docs_untouched(tmp_path: Path
     subprocess.run([sys.executable, COLLECT, "--runs", tmp_path, "--output", output], check=True)
     assert docs_reproductions.read_text() == before_text
     assert docs_reproductions.stat().st_mtime_ns == before_mtime
+
+
+def test_reproductions_match_power_inputs() -> None:
+    measured = {r["target"]: r["seeds"] for r in yaml.safe_load((ROOT / "docs/reproductions.yaml").read_text())}
+    inputs = yaml.safe_load((ROOT / "configs/power_inputs.yaml").read_text())
+    for row in inputs:
+        assert measured[row["target"]] == {int(s): round(v, 1) for s, v in row["seeds"].items()}
