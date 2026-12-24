@@ -204,6 +204,9 @@ def test_reproduction(repo: Path) -> None:
     assert not items(multiple, "reproduction")
     assert next(row for row in multiple["reproductions"] if row["id"] == "traced-d2a")["std"] == 2
     assert not items(measure({42: 60.7}, "docs/decisions/x.md"), "reproduction")
+    # Two seeds far apart do not widen the band: 58.1 and 66.1 average 62.1 ± 1, but 57.0 and 65.0 miss.
+    assert not items(measure({42: 58.1, 43: 66.1}), "reproduction")
+    fires(measure({42: 57.0, 43: 65.0}), "reproduction", "amber")
 
 
 def test_scope(repo: Path) -> None:

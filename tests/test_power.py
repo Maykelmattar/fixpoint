@@ -179,3 +179,10 @@ def test_collect_without_reproductions_flag_leaves_docs_untouched(tmp_path: Path
     subprocess.run([sys.executable, COLLECT, "--runs", tmp_path, "--output", output], check=True)
     assert docs_reproductions.read_text() == before_text
     assert docs_reproductions.stat().st_mtime_ns == before_mtime
+
+
+def test_reproductions_match_power_inputs() -> None:
+    measured = {r["target"]: r["seeds"] for r in yaml.safe_load((ROOT / "docs/reproductions.yaml").read_text())}
+    inputs = yaml.safe_load((ROOT / "configs/power_inputs.yaml").read_text())
+    for row in inputs:
+        assert measured[row["target"]] == {int(s): round(v, 1) for s, v in row["seeds"].items()}
