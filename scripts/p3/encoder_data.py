@@ -15,8 +15,8 @@ categories for sets that span several.
 Three more sequences hold facts no single execution gives:
 - reach_seq: whether a statement line can ever run;
 - branch_seq: the feasible outcomes of a condition;
-- rte_seq: whether a runtime check is proved (Eva valid, or MOPSA safe for every check of its kind on the line) or
-  may fail.
+- rte_seq: whether a runtime check is proved (Eva valid, or MOPSA safe for every check of its kind on the line, for the
+  kinds of tasks.MOPSA_PROVES) or may fail.
 
 They label the first token of the line, skipping a leading `}`. `entry_variables` is empty: static facts hold for
 every input. Programs are split by problem, with 95 held out as in TRACED.

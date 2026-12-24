@@ -21,7 +21,7 @@ TRACED's format is followed exactly:
 | `abstract_value_seq` | the value seen in that execution, quantized | Eva's set of values over all executions, quantized |
 | `reach_seq` | - | can the statement line ever run: REACHABLE or UNREACHABLE |
 | `branch_seq` | - | feasible outcomes of the line's condition: BOTH, ONLY_TRUE, ONLY_FALSE or NEITHER |
-| `rte_seq` | - | runtime checks of the line: PROVED (Eva valid, or MOPSA safe for every check of the kind) or MAY_FAIL |
+| `rte_seq` | - | runtime checks of the line: PROVED (Eva valid, or MOPSA safe for every check of the kind, for the kinds of `tasks.MOPSA_PROVES`) or MAY_FAIL |
 
 The last three label the line's first token, or its second token when the first is `}`. TRACED gets coverage only
 from a trace, never as a fact over all executions, so these three heads are what a static signal adds.
