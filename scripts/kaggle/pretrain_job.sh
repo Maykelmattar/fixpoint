@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs on a Kaggle GPU session (GPU T4 x2): continued pretraining of one encoder arm with scripts/p3/pretrain.py.
-#   REV=<commit> ARM=fixpoint|mlm LR=2e-5|5e-5 DATA=/kaggle/input/<dataset> bash pretrain_job.sh
+#   REV=<commit> ARM=fixpoint|mlm LR=2e-5|5e-5 DATA=/kaggle/input/<dataset> [INIT=unixcoder|traced] bash pretrain_job.sh
+# INIT=traced starts from TRACED's released checkpoint traced_2e-5 (E25) instead of unixcoder-base-nine (E2).
 # DATA holds train.json and valid.json from scripts/p3/encoder_data.py (a private Kaggle dataset).
 # Budget (K5): 1,190 optimizer steps at effective batch 1,024 (4 per device x 2 GPUs x 128), unpacked programs,
 # max length 1,024. The same layout for every arm, so both see the same batches in the same order. 4 per device,
@@ -38,6 +39,17 @@ stamp env
 bash code-bench/scripts/setup_envs.sh traced
 py=$(conda run -n traced which python)
 
+case ${INIT:-unixcoder} in
+  unixcoder) init=(--model_name_or_path microsoft/unixcoder-base-nine) ;;
+  traced)
+    conda env list | awk '{print $1}' | grep -qx codebench || conda create -n codebench python=3.11 -y -q
+    conda run -n codebench pip install -q gdown
+    bash code-bench/scripts/fetch_data.sh traced
+    # The release's abstract-value head has 17 classes, E2's 16: that head starts fresh (E25).
+    init=(--model_name_or_path "$repo/code-bench/data/raw/traced/ICSE_2024_release_20231110/checkpoints/traced_2e-5"
+          --ignore_mismatched_sizes) ;;
+  *) echo "INIT: unixcoder or traced" >&2; exit 2 ;;
+esac
 case $ARM in
   fixpoint) weights=() ;;
   mlm) weights=(--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0
@@ -45,7 +57,7 @@ case $ARM in
   *) echo "ARM: fixpoint or mlm" >&2; exit 2 ;;
 esac
 [[ $LR == 2e-5 || $LR == 5e-5 ]] || { echo "LR: 2e-5 or 5e-5 (K5 grid)" >&2; exit 2; }
-out=/kaggle/working/p3/$ARM-lr$LR
+out=/kaggle/working/p3/$ARM-lr$LR; [[ ${INIT:-unixcoder} == traced ]] && out=/kaggle/working/p3/traced-$ARM-lr$LR
 steps=1190
 if [[ ${PROBE:-0} == 1 ]]; then
   # PROBE_LENGTHS (word counts, sampled at random) gives the programs a real length distribution; without it every program
@@ -75,7 +87,7 @@ mkdir -p "$out"
 stamp "pretrain $ARM lr=$LR"
 set +e  # keep going after a failed run, to list what was saved
 "$(dirname "$py")/accelerate" launch --multi_gpu --num_processes 2 --mixed_precision fp16 scripts/p3/pretrain.py \
-  --model_name_or_path microsoft/unixcoder-base-nine \
+  "${init[@]}" \
   --train_file "$DATA/train.json" --validation_file "$DATA/valid.json" --output_dir "$out" \
   --per_device_train_batch_size 4 --per_device_eval_batch_size 4 --gradient_accumulation_steps 128 \
   --max_train_steps "$steps" --learning_rate "$LR" --max_seq_length 1024 --seed 42 \
