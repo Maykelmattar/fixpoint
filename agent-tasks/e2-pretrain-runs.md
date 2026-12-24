@@ -17,10 +17,18 @@ quota): `fixpoint` and `mlm`, each at 2e-5 and 5e-5. The owner decided on 2026-1
 Kaggle and Colab units go to other heavy training. Because E2 uses a single layout, every run is on Kaggle.
 
 # Budget
-- The Kaggle 2-GPU probe of 2026-12-23 (`fixpoint-p3-probe`) used worst-case 1,024-token programs. Its 4 steps took
-  61 s, about 20 s per step: at most about 6.6 h for 1,190 steps, inside the 12 h session limit.
-- Real lengths (median 151 tokens, 1.8% cut) make steps shorter. On the A100 they were 0.62 of the worst case.
-- Four runs therefore need at most about 27 h of the 30 h weekly quota. Two run at once (Kaggle's limit).
+- **Worst case:** the Kaggle 2-GPU probe of 2026-12-23 (`fixpoint-p3-probe`) used 1,024-token programs. Its 4
+  steps took 61 s; TRACED steps at micro-batch 0, so that is 3 accumulation windows, about 20.3 s per step. A run
+  is then at most about 6.7 h of training for 1,190 steps, inside the 12 h session limit.
+- **Real lengths:** median 151 tokens, 1.8% cut. These make steps shorter. On the Colab A100, the probe at real
+  lengths (2026-12-24, notebook output `fixpoint-p3-run-probe`) stepped at 0:01, 0:18, 0:36 and 0:54, about
+  17.7 s per step. The worst-case A100 probe took 28.5 s per step (`agent-tasks/colab-real-probe.md`), so real
+  lengths ran at about 0.62 of the worst case there.
+- **Quota:** four runs at the worst case come to about 27 h of training. With per-session setup, each run's 12
+  evaluations and the probe session, that is about 29 h of the 30 h weekly quota. Real lengths should leave more
+  margin; the probe gives the figure. Two run at once (Kaggle's limit).
+- **Fine-tuning does not fit in the same week.** `MATRIX_CONFIG=configs/e2_finetune.yaml scripts/kaggle/plan.py`
+  plans 3 sessions, about 25 h, so it takes the following week's quota.
 
 # Steps (run from the main checkout at origin/main)
 1. **Probe, 2 GPUs, real lengths.** It checks the schedule fix on 2 GPUs and measures the step time.
