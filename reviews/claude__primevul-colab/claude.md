@@ -14,7 +14,8 @@ Independent Claude reviewer (fresh subagent): approve. No blocking findings.
   - Each result folder records its commit, model, seed and checkpoint (`provenance.txt`, `checkpoint.txt`).
   - The job checks the TRACED checkpoint's sha256.
   - A step's time includes fetching its batch, and the reserved peak memory is recorded.
-  - Test and paired predictions count as 1.05 validation passes, not 2.
+  - Test and paired predictions count as 1.06 validation passes, not 2.
   - The pricing adds the job's setup time.
 - **Heads-up:** fp32 at batch 64 × 512 may need more than a 40 GB A100. In that case the decision record calls for an
   amendment.
+- Round 2 (0896e54): approve once a stray file `--help` (a reviewer-made copy of the old notebook) is removed; removed, and 1.05 set to 1.06.

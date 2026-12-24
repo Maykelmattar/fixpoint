@@ -130,7 +130,7 @@ def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate
     """The training step of main(), timed over --probe-steps steps (the first 10 are warm-up), then one validation
     pass. A step's time runs from the end of the previous step, so it includes fetching and tokenizing its batch. The
     full run's projection counts len(train) x epochs steps, an evaluation every 1,000 steps and at each epoch's end,
-    and the test and paired predictions as 1.05 validation passes (25,911 + 1,128 rows against 25,430). It leaves out
+    and the test and paired predictions as 1.06 validation passes (25,911 + 1,128 rows against 25,430). It leaves out
     the job's setup and data loading, which the job's timestamps give."""
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
@@ -160,7 +160,7 @@ def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate
     eval_s = time.monotonic() - start
     steps = len(train) * args.epochs
     evals = steps // 1000 + args.epochs
-    total_h = (steps * step_s + (evals + 1.05) * eval_s) / 3600
+    total_h = (steps * step_s + (evals + 1.06) * eval_s) / 3600
     cuda = device.type == "cuda"
     peak = torch.cuda.max_memory_allocated() / 2**30 if cuda else float("nan")
     reserved = torch.cuda.max_memory_reserved() / 2**30 if cuda else float("nan")
