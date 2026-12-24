@@ -6,8 +6,9 @@
    - ctrl: whether it runs is decided by that statement (a condition, a loop,
            a jump);
    - addr: an address it uses (a pointer, an index) may come from that write.
-   Dependencies on the function's inputs (parameters, globals at entry) have
-   no statement and are counted apart. The graph is built on Eva's results, so
+   Only dependencies on source statements are kept: nodes without a statement
+   (declarations, inputs, the entry) and CIL's block statements are left out.
+   The graph is built on Eva's results, so
    it is sound for the analysed entry point: a dependence that can occur on
    some execution is never missing.
 
@@ -33,20 +34,18 @@ module Output = Self.String (struct
 
 let line stmt = (fst (Cil_datatype.Stmt.loc stmt)).Filepath.pos_lnum
 
-(* The statements behind a list of nodes, each once, and how many nodes had no statement. *)
+(* The source statements behind a list of nodes, each once. A block (CIL wraps a loop body in one, on the body's
+   first line) is not a source statement: what depends on it depends on the loop's test, which is listed too. *)
 let stmts nodes =
   let seen = Hashtbl.create 8 in
-  let other = ref 0 in
   List.iter (fun node ->
       match PdgTypes.Node.stmt node with
-      | Some s -> Hashtbl.replace seen s.sid s
-      | None -> incr other) nodes;
+      | Some { skind = Block _ | UnspecifiedSequence _; _ } | None -> ()
+      | Some s -> Hashtbl.replace seen s.sid s) nodes;
   let found = Hashtbl.fold (fun _ s acc -> s :: acc) seen [] in
-  List.sort (fun a b -> compare a.sid b.sid) found, !other
+  List.sort (fun a b -> compare a.sid b.sid) found
 
-let deps field (found, other) =
-  [ field, `List (List.map (fun s -> `List [ `Int s.sid; `Int (line s) ]) found);
-    field ^ "_inputs", `Int other ]
+let deps field found = [ field, `List (List.map (fun s -> `List [ `Int s.sid; `Int (line s) ]) found) ]
 
 let stmt_fact emit kf pdg stmt =
   match stmt.skind with
@@ -58,7 +57,7 @@ let stmt_fact emit kf pdg stmt =
     | nodes ->
       let gather f = List.concat_map (f pdg) nodes in
       let self s = s.sid = stmt.sid in
-      let drop_self (found, other) = List.filter (fun s -> not (self s)) found, other in
+      let drop_self = List.filter (fun s -> not (self s)) in
       let pos = fst (Cil_datatype.Stmt.loc stmt) in
       emit (`Assoc ([
           "tool", `String "pdg";

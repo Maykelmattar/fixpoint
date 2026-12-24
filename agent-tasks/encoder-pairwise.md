@@ -34,5 +34,5 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
 # Progress
 - 2026-12-24: dependence tool probed (`docs/decisions/2026-12-24-pdg-probe.md`). The new plugin
   `frama_c/pdg/fixpoint_pdg.ml` and `scripts/p3/pdg_probe.py` analysed 200 of 200 sampled programs, at 0.25 s each.
-  58.5% of lines have a data dependence and 54.7% a control dependence. Three open problems remain for the label
+  58.5% of lines have a data dependence and 54.4% a control dependence. Two open problems remain for the label
   definition.
