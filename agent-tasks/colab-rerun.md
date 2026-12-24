@@ -18,3 +18,4 @@ sessions start empty and are unchanged.
 
 # Acceptance
 - a rerun in the same session clones and checks out `$REV`.
+- the notebook empties `/content/out` before each run.
