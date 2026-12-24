@@ -6,10 +6,10 @@ plan_sections: ["Phase 2: Static-fact data at scale"]
 experiments: [E1]
 agent: claude
 risk: medium
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-22
-done: ""
+done: 2026-12-22
 ---
 # Goal
 Turn the CodeNet Eva facts into the Phase 2 LLM training tasks (docs/PLAN.md outputs), applying the quality

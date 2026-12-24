@@ -6,10 +6,10 @@ plan_sections: ["Phase 2: Static-fact data at scale", "Fairness rules"]
 experiments: [E1, E2, E3, E12]
 agent: gemini
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-22
-done: ""
+done: 2026-12-22
 ---
 # Goal
 docs/PLAN.md Phase 2: extract static facts from Project CodeNet C submissions with whole-program Eva from `main`,
