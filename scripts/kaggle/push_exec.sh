@@ -11,8 +11,10 @@ git -C "$root" branch -r --contains "$rev" | grep -q . || { echo "$rev is not on
 user=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p')
 [[ -n $user ]] || { echo "kaggle CLI not signed in" >&2; exit 1; }
 dir=$(mktemp -d)
+# The kernel runs the job script of the same commit it checks out, not this working tree's copy.
+git -C "$root" show "$rev:scripts/kaggle/exec_job.sh" > "$dir/exec_job.sh"
 REV=$rev MODELS=$models TASKS=$tasks SEEDS=$seeds SMOKE=${SMOKE:-0} EPOCHS=${EPOCHS:-2} TRAIN=${TRAIN:-} \
-  DATA=/kaggle/input/fixpoint-p3-exec python3 -I - "$root/scripts/kaggle/exec_job.sh" "$dir/kernel.py" <<'PY'
+  DATA=/kaggle/input/fixpoint-p3-exec python3 -I - "$dir/exec_job.sh" "$dir/kernel.py" <<'PY'
 import os, sys
 job, out = sys.argv[1:]
 env = {k: os.environ[k] for k in ("REV", "MODELS", "TASKS", "SEEDS", "SMOKE", "EPOCHS", "TRAIN", "DATA")}
