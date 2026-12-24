@@ -207,6 +207,8 @@ def test_reproduction(repo: Path) -> None:
     # Two seeds far apart do not widen the band: 58.1 and 66.1 average 62.1 ± 1, but 57.0 and 65.0 miss.
     assert not items(measure({42: 58.1, 43: 66.1}), "reproduction")
     fires(measure({42: 57.0, 43: 65.0}), "reproduction", "amber")
+    # From three seeds the band is 2 sd: 59.5/61.0/62.5 (sd 1.5) misses 62.1 by 1.1 but stays inside ±3.
+    assert not items(measure({42: 59.5, 43: 61.0, 44: 62.5}), "reproduction")
 
 
 def test_scope(repo: Path) -> None:
