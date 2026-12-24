@@ -4,9 +4,10 @@
     scripts/p2/mopsa_compare.py --programs data/p2/tasks/programs.jsonl --facts-root data/p2/codenet/facts \\
         --mopsa-root data/p2/codenet/mopsa --out data/p2/codenet/mopsa/compare.json
 
-Both analyzers are sound, so neither can prove safe what the other shows failing. Lines where Eva proves a check
+Only sound MOPSA runs are compared (checks.json; unsound.json holds a run's assumptions). Both analyzers are then
+sound, so neither can prove safe what fails on a real execution. Lines where Eva proves a check
 valid and MOPSA reports an error of that kind are listed with MOPSA's messages, for inspection. On the full corpus
-(2026-12-24, 139 lines), none was a contradiction (docs/decisions/2026-12-24-mopsa-second-analyzer.md):
+(2026-12-24: 81 alarms, of 139 before unsound runs were left out), none was a contradiction (docs/decisions/2026-12-24-mopsa-second-analyzer.md):
 - another check of the kind on the line, such as the other bound or another index of the access;
 - a conversion MOPSA counts as overflow, which C does not make undefined;
 - a MOPSA error in a context MOPSA cannot rule out, which Eva shows unreachable.
