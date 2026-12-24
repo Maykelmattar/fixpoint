@@ -126,3 +126,11 @@ def test_problem_examples_keep_only_traced_ok_runs(tmp_path):
 def test_relayout_refuses_a_literal_continued_on_the_next_line():
     with pytest.raises(ValueError):
         exec_data.relayout('int main(void) { char *s = "ab\\\ncd"; return 0; }')
+
+
+def test_relayout_refuses_sources_that_ask_for_optimization():
+    for source in ('#pragma GCC optimize("O3")\nint main(void) { return 0; }\n',
+                   '__attribute__((optimize("Ofast"))) int main(void) { return 0; }\n'):
+        with pytest.raises(ValueError):
+            exec_data.relayout(source)
+    exec_data.relayout('#pragma GCC target("avx2")\nint main(void) { int optimize = 0; return optimize; }\n')

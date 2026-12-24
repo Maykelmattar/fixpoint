@@ -49,7 +49,7 @@ for model in $MODELS; do
   esac
   for task in $TASKS; do
     for seed in $SEEDS; do
-      out=/kaggle/working/runs/exec/$(basename "$model")-$task-seed$seed
+      out=/kaggle/working/runs/exec/$(basename "$model")-$task-seed$seed; mkdir -p "$(dirname "$out")"
       stamp "$model $task seed=$seed"
       "$py" scripts/p3/exec_finetune.py --task "$task" --model_name_or_path "$path" --data "$DATA" \
         --output_dir "$out" --seed "$seed" --num_train_epochs "$EPOCHS" "${extra[@]}" 2>&1 \

@@ -20,6 +20,9 @@ the tracer's snapshot at the next step of the same call. The last line of a call
 its own snapshot, taken before it runs: on that line only, a variable it assigns may show its old value. A variable
 missing from the snapshot gets no label.
 
+Sources that ask for optimization (`#pragma GCC optimize`, `__attribute__((optimize))`) or have a literal continued
+on the next line are not used (`unsupported`).
+
 Only runs that end normally with the expected output (`traced_ok`) are kept: TRACED traced valid inputs. Runs past
 the step cap (`truncated`) have no coverage and are dropped. To save tracing time, each pair first runs natively
 (the tracer's build, 10 s): a run that fails, prints another output, or counts more than MAX_LINE_RUNS line runs in
@@ -48,6 +51,8 @@ from fixpoint.tracer import GCC, _gcov, _run, trace  # noqa: E402
 TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[A-Za-z_]\w*|\.?\d(?:[\w.]|[eEpP][+-])*"""
                    r"""|\.\.\.|->|\+\+|--|<<=?|>>=?|[<>!=]=|&&|\|\||[-+*/%&|^]=|##|\S""", re.S)
 DIRECTIVE = re.compile(r"^[ \t]*#")
+# Optimization requested in the source overrides the tracer's -O0, so gdb reads stale or optimized-out values.
+OPTIMIZE = re.compile(r"#\s*pragma\s+GCC\s+optimize|\boptimize\s*\(|__attribute__\s*\(\(\s*(__)?optimize")
 HEADERS = {"if", "for", "while", "switch"}
 MASK = "<mask>"
 SPLITS = {"train": 8, "valid": 8, "test": 80}  # kept runs per problem (TRACED: up to 200 traces per challenge)
@@ -64,6 +69,8 @@ def relayout(source: str) -> tuple[str, list[tuple[str, int, bool]]]:
     ends after `;` outside parentheses, after `{` and `}`, after the `)` closing an if/for/while/switch header, after
     `else` and `do`, and after the `:` of `case` and `default`.
     """
+    if OPTIMIZE.search(source):
+        raise ValueError("the source asks for optimization, which the tracer's -O0 build would not honour")
     out_lines: list[str] = []
     toks: list[tuple[str, int, bool]] = []
     chunk: list[str] = []
@@ -341,10 +348,10 @@ def problem_examples(codenet: Path, problem: str, io: dict, cap: int, attempts: 
             continue
         kept.append({"problem_id": problem, "submission_id": sub, "input": i, **item})
     counts["kept"] = len(kept)
-    part = out.with_suffix(".part")
+    out.with_suffix(".counts.json").write_text(json.dumps(counts))  # before the rows: a problem counts as done once
+    part = out.with_suffix(".part")                                  # its rows exist
     part.write_text("".join(json.dumps(x) + "\n" for x in kept))
     part.replace(out)
-    out.with_suffix(".counts.json").write_text(json.dumps(counts))
     return counts
 
 

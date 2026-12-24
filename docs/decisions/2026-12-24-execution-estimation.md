@@ -13,7 +13,7 @@ for it (`code-bench/README.md`). It has the two heads, `TracedModelForCoverage` 
 `modeling.py`, and the problem split, `tracer/04_coverage_prediction/split.py`.
 
 What the paper fixes (Sections 3.1, 4.2, 5.2.2, 5.3):
-- **Input:** the program input (at most 64 tokens), then the code (cut so the whole is 1,024 tokens).
+- **Input:** the program input (at most 64 tokens), then the code (at most 960 tokens).
 - **Coverage:** a `[MASK]` at the start of each branch, `if (c) {[MASK] ...} else {[MASK] ...}`, and a binary
   label on it.
 - **Values:** the release's quantized categories, at each variable, in the state after "the last occurring
@@ -71,7 +71,7 @@ The paper does not give the epochs, the batch size, the selection rule, or which
 - Selection: the best validation score at the end of each epoch (full path for coverage, full execution for
   values). The test split is scored once.
 
-**Metrics** as TRACED defines them, over the labels inside the 1,024 tokens:
+**Metrics** as TRACED defines them, over the labels inside the 64 + 960 tokens:
 - coverage: full path, branch accuracy, precision, recall and F1, with a positive being a taken branch;
 - value: full execution and per-variable accuracy.
 
@@ -86,6 +86,16 @@ The paper does not give the epochs, the batch size, the selection rule, or which
 - **Values:** TRACED's tracer logs the state "after each line", stepping into callees. Ours takes the next step in
   the same call, so a call on a line does not replace the line's own state with the callee's.
 - **Not traced:** global variables, as in K2.
+- **Loop headers:** a variable declared in a `for` header is out of scope at the step after the loop's last header
+  run, so it gets no label on the header line. The label is missing, not wrong.
+- **State after a line:** TRACED's Figure 3 shows a loop body line with the value after the whole loop (`y *= i`
+  with i = 5). Ours is the state right after the line's last run (i = 4). The quantized class is usually the same.
+- **Near duplicates in TRACED's split:** some test problems share their sample input and output with train
+  problems (p00030 with p00097; p02315 with p02319 and p02321). The split is TRACED's own, so they are kept and
+  named.
+- **Optimization in the source:** sources with `#pragma GCC optimize` or an `optimize` attribute override `-O0`,
+  and gdb then reads optimized-out values. They are not used (found by the review: 4 submissions in the first test
+  build).
 - **Published numbers:** TRACED's Table 3 is shown next to ours, with these differences named.
 
 ## Alternatives considered
