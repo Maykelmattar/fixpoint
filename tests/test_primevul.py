@@ -125,3 +125,21 @@ def test_prepare_smoke_keeps_whole_pairs(tmp_path):
     assert len(paired) == 32
     assert len(score.select_pairs(paired, None)[0]) == 32
     assert len((tmp_path / "smoke/primevul_train.jsonl").read_text().splitlines()) == 256
+
+
+def test_colab_job_refuses_seeds_and_names_outside_e2():
+    import subprocess
+    job = ROOT / "scripts/colab/primevul_job.sh"
+    base = {"PATH": "/usr/bin:/bin", "REV": "x", "MODEL": "unixcoder", "OUT_ROOT": "/nonexistent"}
+    bad_seed = subprocess.run(["bash", str(job)], env={**base, "NAME": "unixcoder", "SEED": "7"},
+                              capture_output=True, text=True)
+    assert bad_seed.returncode == 2 and "E2's PrimeVul seeds" in bad_seed.stderr
+    bad_name = subprocess.run(["bash", str(job)], env={**base, "NAME": "../x", "SEED": "42"},
+                              capture_output=True, text=True)
+    assert bad_name.returncode == 2 and "NAME" in bad_name.stderr
+
+
+def test_train_probe_is_off_by_default_and_stops_before_the_epochs():
+    source = (ROOT / "code-bench/benchmarks/primevul/train.py").read_text()
+    assert '"--probe-steps", type=int, default=0' in source
+    assert source.index("if args.probe_steps:") < source.index("for _ in range(args.epochs):")

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import time
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,9 @@ def main():
     parser.add_argument("--seed", type=int, default=123456)
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--random-init", action="store_true")
+    parser.add_argument("--probe-steps", type=int, default=0,
+                        help="measure only: time this many training steps and one validation pass, print the GPU "
+                             "memory peak and the projected time of the full run, then stop (no test predictions)")
     args = parser.parse_args()
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -91,6 +95,9 @@ def main():
             tokenizer.save_pretrained(args.out / "model")
 
     step = 0
+    if args.probe_steps:
+        probe(args, train, valid, model, optimizer, scheduler, probability, evaluate, device)
+        return
     for _ in range(args.epochs):
         model.train()
         for inputs, rows in train:
@@ -117,6 +124,54 @@ def main():
                 for (_, row), score in zip(batch, torch.sigmoid(logits[:, 0]).cpu().tolist()):
                     output.append({**row, "pred": int(score > 0.5), "score": score})
         (args.out / filename).write_text("".join(json.dumps(row) + "\n" for row in output))
+
+
+def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate, device):
+    """The training step of main(), timed over --probe-steps steps (the first 10 are warm-up), then one validation
+    pass. A step's time runs from the end of the previous step, so it includes fetching and tokenizing its batch. The
+    full run's projection counts len(train) x epochs steps, an evaluation every 1,000 steps and at each epoch's end,
+    and the test and paired predictions as 1.06 validation passes (25,911 + 1,128 rows against 25,430). It leaves out
+    the job's setup and data loading, which the job's timestamps give."""
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    model.train()
+    times = []
+    last = time.monotonic()
+    for step, (inputs, rows) in enumerate(train):
+        if step == args.probe_steps:
+            break
+        labels = torch.tensor([float(row["target"]) for row in rows], device=device)
+        prob = probability(inputs)
+        loss = -(torch.log(prob + 1e-10) * labels + torch.log(1 - prob + 1e-10) * (1 - labels)).mean()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+        scheduler.step()
+        optimizer.zero_grad()
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        now = time.monotonic()
+        times.append(now - last)
+        last = now
+    timed = times[10:] or times
+    step_s = sum(timed) / len(timed)
+    start = time.monotonic()
+    evaluate()
+    eval_s = time.monotonic() - start
+    steps = len(train) * args.epochs
+    evals = steps // 1000 + args.epochs
+    total_h = (steps * step_s + (evals + 1.06) * eval_s) / 3600
+    cuda = device.type == "cuda"
+    peak = torch.cuda.max_memory_allocated() / 2**30 if cuda else float("nan")
+    reserved = torch.cuda.max_memory_reserved() / 2**30 if cuda else float("nan")
+    gpu = torch.cuda.get_device_name() if device.type == "cuda" else "cpu"
+    total = torch.cuda.get_device_properties(0).total_memory / 2**30 if device.type == "cuda" else float("nan")
+    result = {"gpu": gpu, "gpu_memory_gib": round(total, 1), "peak_memory_gib": round(peak, 1),
+              "peak_reserved_gib": round(reserved, 1),
+              "probe_steps": len(times), "seconds_per_step": round(step_s, 4), "steps": steps,
+              "seconds_per_validation": round(eval_s, 1), "evaluations": evals, "projected_hours": round(total_h, 2)}
+    (args.out / "probe.json").write_text(json.dumps(result, indent=2) + "\n")
+    print("PROBE", json.dumps(result))
 
 
 if __name__ == "__main__":
