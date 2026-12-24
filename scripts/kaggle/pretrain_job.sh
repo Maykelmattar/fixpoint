@@ -26,6 +26,8 @@ stamp() { echo "=== $(date -Iseconds) +$(( $(date +%s) - start ))s $* ==="; }
 
 stamp start; nvidia-smi
 repo=/tmp/fixpoint
+# A second run in the same Colab session finds the first run's clone; a fresh one keeps the run at $REV.
+rm -rf /tmp/fixpoint
 git clone -q https://github.com/Maykelmattar/fixpoint "$repo"
 git -C "$repo" checkout -q "$REV"
 cd "$repo"
