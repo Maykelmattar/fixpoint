@@ -2,8 +2,9 @@ import importlib.util
 import json
 from pathlib import Path
 
-import numpy as np
 import pytest
+
+np = pytest.importorskip("numpy")  # not in CI's dev group, as in test_decontam
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("compare", ROOT / "scripts/p3/compare.py")
