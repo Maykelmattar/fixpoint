@@ -1,0 +1,32 @@
+---
+id: encoder-pairwise
+title: "Second encoder version: the fact families E2 leaves out, and the PDBERT-style arm"
+milestone: M3
+plan_sections: ["Phase 3: Training objectives and recipe"]
+experiments: [E2]
+agent: claude
+risk: medium
+status: todo
+blocked_reason: ""
+created: 2026-12-24
+done: ""
+---
+# Goal
+Build the second encoder version (`docs/decisions/2026-12-24-pairwise-objectives-later.md`). It adds PLAN's four fact
+families that E2 leaves out, plus one candidate the owner asked for:
+- **`dependencies`:** statement-level control and data dependence from a program dependence graph (for example
+  Frama-C's PDG plugin), as pairwise token objectives.
+- **`pointer_targets`:** from Eva's `address` facts, as pairwise token objectives.
+- **`local_safety`:** a WP + RTE run over the corpus (Phase 2 ran Eva only), then a label design, or a recorded reason
+  to leave it out.
+- **`loop_bound`:** a label design from the existing Loop plugin facts, or a recorded reason to leave it out.
+- **Candidate, from the owner (2026-12-24):** MOPSA's relational invariants (for example `i < n`), measured on a sample
+  before deciding.
+
+The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19-k1-pdbert-arm.md`).
+
+# Acceptance
+- Decisions record each family's tool and label definition, with coverage measured on a sample.
+- The labels are built for the corpus, and coverage and class counts are recorded.
+- A pairwise head and collator are added to `scripts/p3/pretrain.py`, with CPU tests.
+- The second version and the PDBERT-style arm are registered before any of their runs.
