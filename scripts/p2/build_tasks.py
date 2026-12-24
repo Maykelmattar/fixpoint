@@ -145,8 +145,21 @@ def portable(path: str) -> str:
     return path.split(marker, 1)[1] if marker in path else path
 
 
+def mopsa_checks(mopsa_root: str | None, row: dict) -> tuple[str, list[dict]]:
+    """MOPSA's checks for one program from scripts/p2/mopsa_corpus.py: (ran | unsound | failed | missing | off,
+    checks). An unsound run (MOPSA's assumptions) gives no checks."""
+    if not mopsa_root:
+        return "off", []
+    folder = Path(mopsa_root) / row["problem_id"] / row["submission_id"]
+    if (folder / "unsound.json").is_file():
+        return "unsound", []
+    if (folder / "checks.json").is_file():
+        return "ran", json.loads((folder / "checks.json").read_text())
+    return ("failed" if (folder / "error.txt").is_file() else "missing"), []
+
+
 def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: dict,
-                flagged: frozenset = frozenset()) -> tuple[list[dict], list[dict], dict]:
+                flagged: frozenset = frozenset(), mopsa_root: str | None = None) -> tuple[list[dict], list[dict], dict]:
     """Quality-check and generate the candidate tasks of one chunk of programs.
 
     Writes the candidates to <work>/candidates-NNNNN.jsonl and returns (program records, light task records, questions
@@ -170,6 +183,9 @@ def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: 
                 status = "unmodelled_scanf"
             record.update(status=status, **info)
             if status == "ok":
+                # MOPSA is sound too: a check it proves safe cannot fail (tasks.candidates reads the "check" facts).
+                record["mopsa"], checks = mopsa_checks(mopsa_root, row)
+                facts = facts + checks
                 generated, why = program_tasks(path, facts, args)
                 for family, rules in why.items():
                     dropped[family].update(rules)
@@ -179,7 +195,7 @@ def build_chunk(chunk: int, rows: list[dict], facts_root: str, work: str, args: 
                     item["file"] = portable(item["file"])
                     light.append({"family": item["family"], "format": item["format"], "answer": item["answer"],
                                   "certain": item["certain"], "target": item["target"], "fact": item["fact"],
-                                  "ref": (chunk, len(light))})
+                                  "proved_by": item.get("proved_by"), "ref": (chunk, len(light))})
                     f.write(json.dumps(item) + "\n")
             programs.append(record)
     # Light records index the candidates file by their position in this chunk.
@@ -209,6 +225,13 @@ def percent(x: float | None) -> str:
     return f"{x:.1%}" if x is not None else "-"
 
 
+def mopsa_run(mopsa_root: Path | None) -> dict | None:
+    if not mopsa_root:
+        return None
+    run = mopsa_root / "run.json"
+    return {"root": str(mopsa_root), **(json.loads(run.read_text()) if run.is_file() else {})}
+
+
 def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[dict], extras: dict) -> tuple[dict, str]:
     statuses = Counter(p["status"] for p in programs)
     natural = report.get("natural", {})
@@ -235,7 +258,11 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
             "natural_majority_share": round(max(nat.values()) / nat_n, 4) if nat else None,
             "natural_tasks": nat_n,
         }
+    runtime = [item for item in kept_light if item["family"] == "runtime_error"]
+    proofs = Counter("+".join(item.get("proved_by") or []) or "none" for item in runtime)
+    mopsa_programs = Counter(p.get("mopsa", "off") for p in programs if p["status"] == "ok")
     card = {"build": build, "programs": dict(statuses), "programs_used": statuses["ok"],
+            "mopsa_programs": dict(mopsa_programs), "runtime_error_proved_by": dict(sorted(proofs.items())),
             "problems_used": len({p["problem_id"] for p in programs if p["status"] == "ok"}),
             "tasks": len(kept_light), "families": families, "dropped_families": report.get("dropped", []), **extras}
 
@@ -244,8 +271,13 @@ def data_card(build: dict, programs: list[dict], report: dict, kept_light: list[
           f"- not used: {', '.join(f'{k} {v:,}' for k, v in sorted(statuses.items()) if k != 'ok') or 'none'}",
           f"- tasks: {len(kept_light):,} (at most {build['max_per_family']} per program and family; yes/no and pair "
           f"families balanced to at most {build['balance']:.0%} per answer)",
-          f"- analyzer: {(build.get('extraction') or {}).get('frama_c_version', '?')}, Eva only, "
-          f"{' '.join(build.get('eva_args') or ['(unknown: config changed since extraction)'])}", ""]
+          f"- analyzer: {(build.get('extraction') or {}).get('frama_c_version', '?')}, Eva "
+          f"{' '.join(build.get('eva_args') or ['(unknown: config changed since extraction)'])}"
+          + (f"; MOPSA {build['mopsa'].get('version', '?')} proofs from {mopsa_programs['ran']:,} of the programs used "
+             f"(unsound run {mopsa_programs['unsound']:,}, failed {mopsa_programs['failed']:,}, "
+             f"missing {mopsa_programs['missing']:,})" if build.get("mopsa") else ""),
+          "- runtime_error proofs ('cannot fail', certain): "
+          + ", ".join(f"{k} {v:,}" for k, v in sorted(proofs.items())), ""]
     if build["balance"]:
         md += ["| family | format | tasks | certain | answers (kept) | majority baseline | natural majority |",
                "|---|---|---|---|---|---|---|"]
@@ -279,6 +311,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--decontam", type=Path, help="decontamination dir, summarized in the data card")
     parser.add_argument("--soundness", type=Path, help="soundness.json from scripts/p2/soundness.py")
+    parser.add_argument("--mopsa-root", type=Path, help="MOPSA checks from scripts/p2/mopsa_corpus.py")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
 
@@ -300,7 +333,8 @@ def main() -> None:
     programs, light = [], []
     dropped: dict[str, Counter] = defaultdict(Counter)
     with concurrent.futures.ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(build_chunk, c, chunk, str(args.facts_root), str(work), settings, flagged)
+        mopsa_root = str(args.mopsa_root) if args.mopsa_root else None
+        futures = [pool.submit(build_chunk, c, chunk, str(args.facts_root), str(work), settings, flagged, mopsa_root)
                    for c, chunk in enumerate(chunks)]
         for c, future in enumerate(futures):  # in chunk order: deterministic
             chunk_programs, chunk_light, chunk_dropped = future.result()
@@ -336,6 +370,7 @@ def main() -> None:
     build = {**settings, "balance": args.balance, "manifest": str(args.manifest),
              "manifest_sha256": file_sha256(args.manifest), "facts_root": str(args.facts_root),
              "extraction": json.loads(extraction.read_text()) if extraction.is_file() else None,
+             "mopsa": mopsa_run(args.mopsa_root),
              "eva_args": [str(a) for a in raw["eva_args"]] if made_with == config_sha else None}
     extras = {"questions_dropped": {family: dict(sorted(rules.items())) for family, rules in sorted(dropped.items())}}
     if args.decontam and (args.decontam / "removed.jsonl").is_file():

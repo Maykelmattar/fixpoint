@@ -155,6 +155,41 @@ def task(fact: dict, family: str, text: str, answer_format: str, answer, certain
     }
 
 
+# The alarm kinds a MOPSA proof settles. A proof covers an Eva alarm when every MOPSA check of its kind on the line is
+# safe, so MOPSA must check every operation an alarm of that kind can come from, with the same condition. Checked on
+# small programs with MOPSA 1.2 on 2026-12-24:
+# - index_bound is left out: MOPSA checks an access against the whole object, so a[0][j] with j = 3 inside int a[3][3],
+#   or s.arr[k] inside a struct, is safe for MOPSA while Eva's `j < 3` fails;
+# - shift is left out: MOPSA checks the shift amount, not Eva's `0 ≤ x` for a negative left operand;
+# - signed_overflow with `/` is left out: Eva writes INT_MIN % -1 as `a / b ≤ 2147483647`, which MOPSA does not check;
+# - pointer comparisons are left out: Eva's kind is ptr_comparison, and MOPSA has no check for some (p + m == q).
+# MOPSA's memory check covers null, freed and string-literal memory, but not a write to a const object (`\valid(p)`
+# with p to a const global is safe for MOPSA): writes are not settled in a file that declares something const. Its
+# overflow check covers +, -, *, unary minus, ++ and << results. MOPSA places a check from a macro on the line that
+# uses the macro, as Eva does.
+MOPSA_PROVES = ("mem_access", "signed_overflow", "division_by_zero")
+
+
+def mopsa_settles(kind: str, check: str, source: list[str], line: int) -> bool:
+    """Whether MOPSA's checks on `line` can settle an Eva alarm of `kind` on that line.
+
+    Eva puts every alarm of a statement on the line where the statement starts; MOPSA puts each check on the line
+    where its sub-expression starts. So MOPSA settles only alarms on a line that holds whole statements (brackets
+    balanced, ending with `;`, `}` or a `{` that opens a block): then every check of the statement is on that line."""
+    from fixpoint.meaning import blank  # meaning imports nothing from here; deferred to keep the modules apart
+
+    if kind not in MOPSA_PROVES or (kind == "signed_overflow" and "/" in check):
+        return False
+    if kind == "mem_access" and check.startswith("\\valid(") and any(re.search(r"\bconst\b", t) for t in source):
+        return False
+    text = blank(source[line - 1]).strip() if 0 < line <= len(source) else ""
+    if not text or text[-1] not in ";{}" or text.count("(") != text.count(")") or text.count("[") != text.count("]"):
+        return False
+    # A trailing `{` must open a block (after `)`, `else` or `do`), not a brace initializer that goes on: in
+    # `int c[2] = {` / `q[n], 0 };` Eva's alarm for q[n] is on the first line and MOPSA's check on the second.
+    return text[-1] != "{" or bool(re.search(r"(\)|\belse|\bdo)\s*\{$", text))
+
+
 def mopsa_verdicts(facts: list[dict]) -> dict[tuple[str, int, str], list[str]]:
     """MOPSA's verdicts per (file, line, RTE alarm kind)."""
     verdicts = defaultdict(list)
@@ -205,8 +240,10 @@ def candidates(facts: list[dict], context: Context, entry: str) -> Iterator[dict
                 continue
             if fact["tool"] == "eva":
                 # Both analyzers are sound: the check cannot fail if either proves it, Eva for
-                # this alarm or MOPSA for every check of that kind on the line.
+                # this alarm or MOPSA for every check of that kind on the line (for the kinds of MOPSA_PROVES).
                 verdicts = mopsa.get((Path(fact["file"]).name, line, fact["property_kind"]), [])
+                if not mopsa_settles(fact["property_kind"], check, context.source(fact["path"]), line):
+                    verdicts = []
                 provers = [tool for tool, proved in (("eva", fact["status"] == "valid"),
                                                      ("mopsa", bool(verdicts) and set(verdicts) == {"safe"}))
                            if proved]
