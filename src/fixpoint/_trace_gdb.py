@@ -69,10 +69,10 @@ def preview(value: gdb.Value, total: int) -> str:
     return "{" + ", ".join(items) + (", ...}" if total > 64 else "}")
 
 
-def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value], revisit: bool) -> None:
+def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value], revisit: bool, call: int) -> None:
     line = gdb.find_pc_line(pc).line
     block = gdb.block_for_pc(pc)
-    values, categories = {}, {}
+    values, categories, declared = {}, {}, {}
     seen = set()
     while block and not block.is_static:
         for symbol in block:
@@ -85,12 +85,13 @@ def record(pc: int, read: Callable[[gdb.Symbol], gdb.Value], revisit: bool) -> N
             if not symbol.is_argument and (symbol.line > line or (symbol.line == line and not revisit)):
                 continue
             seen.add(name)
+            declared[name] = symbol.line
             try:
                 values[name], categories[name] = encode(read(symbol))
             except (gdb.error, ValueError, TypeError, OverflowError):
                 values[name], categories[name] = None, "UNKNOWN"
         if block.function:
-            print(json.dumps([line, block.function.name, values, categories]), file=log, flush=True)
+            print(json.dumps([line, block.function.name, values, categories, call, declared]), file=log, flush=True)
             return
         block = block.superblock
 
@@ -154,7 +155,8 @@ def live(limit: int) -> None:
     gdb.execute("run < stdin > stdout 2> stderr")
     last: dict[int, tuple[str, int, int]] = {}  # frame pointer -> (function, line, pc) of its last stop
     seen: dict[int, set[int]] = {}  # frame pointer -> lines already run in this call
-    count = 0
+    calls: dict[int, int] = {}  # frame pointer -> number of the call it holds, counting calls from 0
+    count = numbered = 0
     while gdb.selected_inferior().pid:
         if Path("signal").exists():
             return
@@ -167,6 +169,9 @@ def live(limit: int) -> None:
         if pc == FIRST.get(name):
             last.pop(fp, None)  # a new call; a returned call at this frame pointer is gone
             seen.pop(fp, None)
+            calls.pop(fp, None)
+        if fp not in calls:
+            calls[fp], numbered = numbered, numbered + 1
         previous = last.get(fp)
         iteration = previous is not None and pc <= previous[2]  # backward edge in this call
         if previous is None or previous[:2] != (name, line) or iteration:
@@ -174,7 +179,7 @@ def live(limit: int) -> None:
                 Path("limit").touch()
                 return
             lines = seen.setdefault(fp, set())
-            record(pc, frame.read_var, line in lines)
+            record(pc, frame.read_var, line in lines, calls[fp])
             lines.add(line)
             count += 1
         last[fp] = (name, line, pc)

@@ -25,4 +25,10 @@ if [[ -f $dir/runs/m1/failed.txt ]]; then
   mv "$dir/failed" "$root/runs/m1/failed.txt"
 fi
 cp "$dir"/*.log "$root/runs/kaggle-$name.log" 2>/dev/null || true
-cd "$root" && uv run python scripts/gpu/summary.py
+cd "$root"
+# As scripts/gpu/fetch.sh: record every M1 result in configs/power_inputs.yaml and docs/reproductions.yaml.
+if [[ -n $(find runs/m1 -name 'result*.json' -print -quit 2>/dev/null) ]]; then
+  uv run python scripts/power/collect.py --runs runs/m1 --output configs/power_inputs.yaml \
+    --reproductions docs/reproductions.yaml
+fi
+uv run python scripts/gpu/summary.py
