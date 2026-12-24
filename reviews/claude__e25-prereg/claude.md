@@ -19,3 +19,6 @@ Round 1 (0d45002): request changes.
   pinned and checked in the job, rate-confound sentence, reported-only metrics, INIT in the log line.
 
 Round 2 (f3e2c30): approve. Optional wording (testable-metric negative rule, order of runs) applied afterwards.
+
+After approval: the reviewer's third optional note (keep the 169 in step with Amendment 1's counts) applied in
+1a20ade. The built test split has examples for 153 of its 169 problems, so the bootstrap resamples those 153.
