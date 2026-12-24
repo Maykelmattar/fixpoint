@@ -134,3 +134,12 @@ def test_relayout_refuses_sources_that_ask_for_optimization():
         with pytest.raises(ValueError):
             exec_data.relayout(source)
     exec_data.relayout('#pragma GCC target("avx2")\nint main(void) { int optimize = 0; return optimize; }\n')
+
+
+def test_statements_move_past_stray_closers():
+    source = "#if 1\nint main(void) {\n#else\nint main() {\n#endif\nint x = 1; if (x) x = 2;\n}\n}\nint f(void) { return 0; )\n"
+    _, toks = exec_data.relayout(source)
+    found, k, steps = [], 0, 0
+    while k < len(toks) and steps < 100:
+        k, steps = exec_data.statement(toks, k, found) + 1, steps + 1
+    assert k >= len(toks)

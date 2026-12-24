@@ -187,8 +187,8 @@ def statement(toks: list[tuple[str, int, bool]], i: int, found: list[tuple[int, 
         if t in "([{":
             depth += 1
         elif t in ")]}":
-            if depth == 0:
-                return j - 1  # a stray closer ends the statement before it
+            if depth == 0:  # a stray closer (unbalanced across #if branches) ends the statement before it,
+                return j - 1 if j > i else i  # or is a statement of its own, so every call moves on
             depth -= 1
         elif t == ";" and depth == 0:
             return j
