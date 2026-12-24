@@ -15,7 +15,8 @@ items for both arms. Each resample recomputes every run's metric, then each arm'
   problems, each with all its examples (test_predictions.jsonl), because one problem's examples are correlated.
 
 Output (JSON on stdout): the seed means, Δ, the two-sided bootstrap p = min(1, 2·min(P(Δ* ≤ 0), P(Δ* ≥ 0))),
-percentile intervals at 95% and at the Bonferroni level 1 − 0.05/4, the 2.5th percentile of Δ* (the one-sided
+percentile intervals at 95% and at the Bonferroni level 1 − 0.05/m (--family m: 4 for the decision tasks, 2 for
+the two execution-estimation metrics of E2's Amendment 1), the 2.5th percentile of Δ* (the one-sided
 97.5% bound of E25's non-inferiority test, with the verdict when --margin is given), and, for the function-level
 classification tasks, exact two-sided McNemar tests per seed (reported, not used in decisions).
 """
@@ -77,12 +78,21 @@ def query_stats(run: Path, answers: dict[str, list[str]], keys: list[str]) -> np
     return np.array(stats)
 
 
-def problem_stats(run: Path, task: str) -> dict[str, np.ndarray]:
-    """Execution estimation: statistics summed per test problem (the first element of each example's id)."""
+def problem_stats(run: Path, task: str, golds: dict[str, list]) -> dict[str, np.ndarray]:
+    """Execution estimation: statistics summed per test problem (the first element of each example's id).
+
+    golds collects each example's gold labels across runs, so runs built from different data are refused."""
+    wanted = "coverage" if task in ("full_path", "branch_f1") else "value"
+    result = run / "result.json"
+    if result.exists() and json.loads(result.read_text()).get("task", wanted) != wanted:
+        raise ValueError(f"{run} is not a {wanted} run, which {task} needs")
     out: dict[str, np.ndarray] = {}
     for line in (run / "test_predictions.jsonl").read_text().splitlines():
         row = json.loads(line)
         gold, pred = row["gold"], row["pred"]
+        key = json.dumps(row["id"])
+        if golds.setdefault(key, gold) != gold:
+            raise ValueError(f"{run}: example {key} has other gold labels than in another run; not paired")
         if task in ("full_path", "full_exec"):
             stat = [float(gold == pred), 1.0]
         elif task == "var_acc":
@@ -128,11 +138,14 @@ def compare(task: str, a: list[Path], b: list[Path], answers: Path | None = None
     kind = TASKS[task]
     mcnemars = None
     if task in EXEC:
-        per_run = [[problem_stats(run, task) for run in arm] for arm in (a, b)]
+        golds: dict[str, list] = {}
+        per_run = [[problem_stats(run, task, golds) for run in arm] for arm in (a, b)]
         problems = sorted({p for arm in per_run for run in arm for p in run})
         width = 3 if kind == "f1" else 2
         stats = [[np.array([run.get(p, np.zeros(width)) for p in problems]) for run in arm] for arm in per_run]
-        items = {"unit": "problem", "n": len(problems)}
+        # A problem none of the runs has examples for is not resampled; examples per run are reported.
+        items = {"unit": "problem", "n": len(problems), "examples": [
+            [len((r / "test_predictions.jsonl").read_text().splitlines()) for r in arm] for arm in (a, b)]}
     elif task == "poj104":
         if answers is None:
             raise SystemExit("poj104 needs --answers (the test split's test_answers.jsonl)")
@@ -152,8 +165,14 @@ def compare(task: str, a: list[Path], b: list[Path], answers: Path | None = None
                     raise ValueError(f"{run}: test labels differ from {a[0]}; the arms are not paired")
         stats = [[s for s, _, _ in arm] for arm in loaded]
         items = {"unit": "function", "n": len(labels)}
-        right = [{seed_of(run, i): r for i, ((_, _, r), run) in enumerate(zip(arm, runs))}
-                 for arm, runs in zip(loaded, (a, b))]
+        right = []
+        for arm, runs in zip(loaded, (a, b)):
+            by_seed = {}
+            for i, ((_, _, r), run) in enumerate(zip(arm, runs)):
+                if seed_of(run, i) in by_seed:
+                    raise ValueError(f"{run}: seed {seed_of(run, i)} appears twice in one arm")
+                by_seed[seed_of(run, i)] = r
+            right.append(by_seed)
         mcnemars = {str(s): mcnemar(right[0][s], right[1][s]) for s in sorted(set(right[0]) & set(right[1]))}
     point = [[float(metric(kind, run.sum(axis=0))) for run in arm] for arm in stats]
     means = [float(np.mean(arm)) for arm in point]
@@ -165,6 +184,7 @@ def compare(task: str, a: list[Path], b: list[Path], answers: Path | None = None
         "b": {"runs": [str(r) for r in b], "scores": point[1], "mean": means[1]},
         "delta": means[0] - means[1],
         "p": float(min(1.0, 2 * min(np.mean(deltas <= 0), np.mean(deltas >= 0)))),
+        "p_resolution": 2 / resamples,  # a p of 0 means p < this
         "ci95": [float(np.percentile(deltas, 2.5)), float(np.percentile(deltas, 97.5))],
         "ci_bonferroni": {"level": bonferroni,
                           "interval": [float(np.percentile(deltas, 100 * (1 - bonferroni) / 2)),
@@ -186,7 +206,8 @@ def holm(pvalues: list[float], alpha: float = 0.05) -> list[dict]:
     for rank, i in enumerate(order):
         running = max(running, min(1.0, (m - rank) * pvalues[i]))
         adjusted[i] = running
-    return [{"p": p, "p_holm": q, "reject": q <= alpha} for p, q in zip(pvalues, adjusted)]
+    # E2's decision rule: beaten or lost only with Holm-adjusted p < 0.05 (strictly).
+    return [{"p": p, "p_holm": q, "reject": q < alpha} for p, q in zip(pvalues, adjusted)]
 
 
 def main() -> None:

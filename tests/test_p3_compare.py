@@ -86,18 +86,26 @@ def test_execution_estimation_resamples_problems(tmp_path) -> None:
     # b has no example left for p2 (its window drops it), so p2 counts nothing for b
     b = exec_run(tmp_path / "b", [("p1", [1, 0], [1, 1]), ("p1", [1], [1]), ("p3", [1], [1])])
     out = compare.compare("full_path", [a], [b], resamples=100)
-    assert out["items"] == {"unit": "problem", "n": 3}
+    assert out["items"] == {"unit": "problem", "n": 3, "examples": [[3], [3]]}
     assert out["a"]["scores"] == [pytest.approx(200 / 3)] and out["b"]["scores"] == [pytest.approx(200 / 3)]
     f1 = compare.compare("branch_f1", [a], [b], resamples=100)
     # a: tp 2, fp 0, fn 1 -> 80; b: tp 3, fp 1, fn 0 -> 6/7
     assert f1["a"]["scores"] == [pytest.approx(80.0)] and f1["b"]["scores"] == [pytest.approx(600 / 7)]
     assert "mcnemar" not in out
+    other = exec_run(tmp_path / "c", [("p1", [0, 0], [1, 0])])  # same id as a's first example, other gold
+    with pytest.raises(ValueError, match="not paired"):
+        compare.compare("full_path", [a], [other], resamples=10)
+    (b / "result.json").write_text(json.dumps({"task": "value"}))
+    with pytest.raises(ValueError, match="not a coverage run"):
+        compare.compare("full_path", [a], [b], resamples=10)
 
 
 def test_holm_step_down() -> None:
     rows = compare.holm([0.01, 0.04, 0.03, 0.2])
     assert [r["p_holm"] for r in rows] == pytest.approx([0.04, 0.09, 0.09, 0.2])
     assert [r["reject"] for r in rows] == [True, False, False, False]
+    # An adjusted p of exactly 0.05 is not a rejection (E2: p < 0.05).
+    assert compare.holm([0.025, 0.001, 0.001, 0.5])[0] == {"p": 0.025, "p_holm": 0.05, "reject": False}
 
 
 def test_mcnemar_exact() -> None:
