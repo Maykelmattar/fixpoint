@@ -2,7 +2,7 @@
 # Runs on a Kaggle GPU session (GPU T4 x2): clone the repository at a pushed commit, set up
 # the TRACED environment and data, then run scripts/gpu/run.sh m1 on the selected indices.
 # runs/ lives in /kaggle/working, so finished runs are kept even if the session is cut.
-#   REV=<commit> INDICES="36 39" bash job.sh
+#   REV=<commit> INDICES="36 39" [MATRIX_CONFIG=configs/e2_finetune.yaml] bash job.sh
 set -euo pipefail
 : "${REV:?}" "${INDICES:?}"
 start=$(date +%s)
@@ -45,7 +45,9 @@ stamp "done status=$status"
 # A second copy of every score in the log, which Kaggle always keeps.
 found=0
 while IFS= read -r f; do found=$((found + 1)); echo "RESULT $f $(tr -d '\n' < "$f")"; done \
-  < <(find /kaggle/working/runs/m1 -name 'score.json' -o -name 'result*.json' | sort)
-[[ -f /kaggle/working/runs/m1/failed.txt ]] && { echo "FAILED indices:"; cat /kaggle/working/runs/m1/failed.txt; }
-(( found > 0 )) || { echo "no result files under /kaggle/working/runs/m1" >&2; status=1; }
+  < <(find /kaggle/working/runs -name 'score.json' -o -name 'result*.json' -o -name 'model_path.txt' | sort)
+for failed in /kaggle/working/runs/*/failed.txt; do
+  [[ -f $failed ]] && { echo "FAILED indices ($failed):"; cat "$failed"; }
+done
+(( found > 0 )) || { echo "no result files under /kaggle/working/runs" >&2; status=1; }
 exit "$status"

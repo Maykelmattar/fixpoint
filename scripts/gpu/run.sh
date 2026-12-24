@@ -52,12 +52,12 @@ run_m1_worker() {
     if (( 10#$i % num_gpus != gpu )); then
       continue
     fi
-    log="runs/m1/logs/${i}.log"
+    log="$m1_root/logs/${i}.log"
     if ! {
       echo "=== $(date -Iseconds) m1 index=$i gpu=$gpu ==="
       CUDA_VISIBLE_DEVICES=$gpu uv run python scripts/cluster/m1_encoders.py --index "$i"
     } >>"$log" 2>&1; then
-      echo "$i" >> runs/m1/failed.txt
+      echo "$i" >> "$m1_root/failed.txt"
       status=1
     fi
   done
@@ -65,7 +65,10 @@ run_m1_worker() {
 }
 
 run_m1() {
-  mkdir -p runs/m1/logs
+  # The matrix's own root (runs/m1, or runs/e2 under MATRIX_CONFIG=configs/e2_finetune.yaml): logs and failures of
+  # one matrix never land in another's.
+  m1_root=$(uv run python scripts/cluster/m1_encoders.py --root)
+  mkdir -p "$m1_root/logs"
   local num_gpus
   if [[ -n ${NUM_GPUS:-} ]]; then
     num_gpus=$NUM_GPUS
@@ -95,9 +98,9 @@ run_m1() {
     fi
   done
 
-  if [[ -f runs/m1/failed.txt ]]; then
+  if [[ -f $m1_root/failed.txt ]]; then
     if [[ -z ${INDICES:-} ]]; then
-      rm -f runs/m1/failed.txt
+      rm -f "$m1_root/failed.txt"
     else
       local tmp_failed line keep
       tmp_failed=$(mktemp)
@@ -111,11 +114,11 @@ run_m1() {
           fi
         done
         (( keep )) && echo "$line" >> "$tmp_failed"
-      done < runs/m1/failed.txt
+      done < "$m1_root/failed.txt"
       if [[ -s $tmp_failed ]]; then
-        mv "$tmp_failed" runs/m1/failed.txt
+        mv "$tmp_failed" "$m1_root/failed.txt"
       else
-        rm -f "$tmp_failed" runs/m1/failed.txt
+        rm -f "$tmp_failed" "$m1_root/failed.txt"
       fi
     fi
   fi

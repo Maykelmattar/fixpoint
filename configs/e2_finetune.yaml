@@ -1,0 +1,19 @@
+# E2's fine-tuning matrix for the two pretrained arms (docs/preregistration/E2.md, "Fixed budget" and "Seeds"):
+# TRACED's harness, unchanged, with each arm's chosen checkpoint as the model path.
+# - `unixcoder` and `traced` on these tasks come from M1 (configs/m1_encoders.yaml).
+# - `reveal-full` stays an M1 diagnostic.
+# - PrimeVul (one run is longer than a Kaggle session) and execution estimation (scripts/kaggle/push_exec.sh)
+#   are run apart.
+# `lr` is each arm's rate under E2's selection rule (scripts/p3/select_lr.py), set by a PR once the four
+# pretraining runs finish. Until then the runs refuse to start. A path matches the pretraining outputs that Kaggle
+# mounts under /kaggle/input when a kernel names the pretraining kernels as sources.
+seeds: [42, 43, 44]
+tasks: [poj104, devign, reveal, d2a]
+models: [fixpoint, mlm]
+out: runs/e2
+lr:
+  fixpoint: null
+  mlm: null
+paths:
+  fixpoint: /kaggle/input/**/p3/fixpoint-lr{lr}
+  mlm: /kaggle/input/**/p3/mlm-lr{lr}
