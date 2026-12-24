@@ -242,6 +242,10 @@ def test_mopsa_settles_only_lines_that_hold_whole_statements():
     assert not mopsa_settles("mem_access", "\\valid_read(a)", source, 5)
     assert mopsa_settles("division_by_zero", "d ≢ 0", source, 6)
     assert mopsa_settles("signed_overflow", "z + 1 ≤ 2147483647", source, 7)  # a parenthesis inside a literal
+    init = ["  int b[2] = { p[0], p[1] }, c[2] = {", "      q[n], 0 };", "  } else {", "  do {"]
+    assert not mopsa_settles("mem_access", "\\valid_read(q + n)", init, 1)  # a brace initializer goes on
+    assert mopsa_settles("signed_overflow", "i + 1 ≤ 2147483647", init, 3)
+    assert mopsa_settles("signed_overflow", "i + 1 ≤ 2147483647", init, 4)
     assert not mopsa_settles("index_bound", "k < 10", source, 3)
     assert not mopsa_settles("signed_overflow", "a / b ≤ 2147483647", source, 3)
     const = ["const int c = 1;", "  *p = 2;"]  # MOPSA lets a write to a const object pass

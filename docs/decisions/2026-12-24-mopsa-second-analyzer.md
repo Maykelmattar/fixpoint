@@ -27,8 +27,10 @@ A run with any assumption gives no proofs; `unsound.json` replaces its `checks.j
 **2. Only lines that hold whole statements.** Eva puts every alarm of a statement on the line where the statement
 starts; MOPSA puts each check on the line where its sub-expression starts. In `s = p[0] +` / `q[n];`, Eva's
 `\valid_read(q + n)` is on the first line, and MOPSA's warning for `q[n]` on the second, so the first line alone
-looks safe. MOPSA settles an alarm only when its line has balanced brackets and ends with `;`, `{` or `}`. Then every
-check of the statement is on that line. MOPSA places a check from a macro on the line that uses the macro, as Eva
+looks safe. MOPSA settles an alarm only when its line has balanced `()` and `[]` and ends with `;`, `}`, or a `{` that
+opens a block (after `)`, `else` or `do`), not a brace initializer that goes on to the next line. Then every check of
+the statement is on that line. All 11,528 MOPSA-only proofs below pass this rule; the brace-initializer case was
+found in review and was not in the data. MOPSA places a check from a macro on the line that uses the macro, as Eva
 does.
 
 **3. Only the kinds MOPSA checks the way Eva states them** (`tasks.MOPSA_PROVES`). Small programs, run on

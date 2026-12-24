@@ -175,7 +175,7 @@ def mopsa_settles(kind: str, check: str, source: list[str], line: int) -> bool:
 
     Eva puts every alarm of a statement on the line where the statement starts; MOPSA puts each check on the line
     where its sub-expression starts. So MOPSA settles only alarms on a line that holds whole statements (brackets
-    balanced, ending with `;`, `{` or `}`): then every check of the statement is on that line."""
+    balanced, ending with `;`, `}` or a `{` that opens a block): then every check of the statement is on that line."""
     from fixpoint.meaning import blank  # meaning imports nothing from here; deferred to keep the modules apart
 
     if kind not in MOPSA_PROVES or (kind == "signed_overflow" and "/" in check):
@@ -183,8 +183,11 @@ def mopsa_settles(kind: str, check: str, source: list[str], line: int) -> bool:
     if kind == "mem_access" and check.startswith("\\valid(") and any(re.search(r"\bconst\b", t) for t in source):
         return False
     text = blank(source[line - 1]).strip() if 0 < line <= len(source) else ""
-    return (bool(text) and text[-1] in ";{}" and text.count("(") == text.count(")")
-            and text.count("[") == text.count("]"))
+    if not text or text[-1] not in ";{}" or text.count("(") != text.count(")") or text.count("[") != text.count("]"):
+        return False
+    # A trailing `{` must open a block (after `)`, `else` or `do`), not a brace initializer that goes on: in
+    # `int c[2] = {` / `q[n], 0 };` Eva's alarm for q[n] is on the first line and MOPSA's check on the second.
+    return text[-1] != "{" or bool(re.search(r"(\)|\belse|\bdo)\s*\{$", text))
 
 
 def mopsa_verdicts(facts: list[dict]) -> dict[tuple[str, int, str], list[str]]:
