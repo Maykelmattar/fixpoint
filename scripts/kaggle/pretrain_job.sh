@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Runs on a Kaggle GPU session (GPU T4 x2): continued pretraining of one encoder arm with scripts/p3/pretrain.py.
 #   REV=<commit> ARM=fixpoint|mlm LR=2e-5|5e-5 DATA=/kaggle/input/<dataset> [INIT=unixcoder|traced] bash pretrain_job.sh
+# GPUS=1 runs on one GPU (notebooks/colab_pretrain.ipynb, a Colab A100; E2 Amendment 2): 4 per device x 1 x 256,
+# the same effective batch. OUT_ROOT replaces /kaggle/working.
 # INIT=traced starts from TRACED's released checkpoint traced_2e-5 (E25) instead of unixcoder-base-nine (E2).
 # DATA holds train.json and valid.json from scripts/p3/encoder_data.py (a private Kaggle dataset).
 # Budget (K5): 1,190 optimizer steps at effective batch 1,024 (4 per device x 2 GPUs x 128), unpacked programs,
 # max length 1,024. The same layout for every arm, so both see the same batches in the same order. 4 per device,
 # not TRACED's 8: a batch padded to 1,024 tokens at 8 needs about 16 GB, more than a T4 has.
-#   PROBE=1 ... the real two-GPU launch for 4 optimizer steps (TRACED's loop also steps at micro-batch 0, so
-#               3 x 128 micro-batches) on synthetic programs that all fill 1,024 tokens:
+#   PROBE=1 ... the real launch for 4 optimizer steps (TRACED's loop also steps at micro-batch 0, so
+#               3 x accumulation micro-batches) on synthetic programs that all fill 1,024 tokens:
 #               peak GPU memory (nvidia-smi) and seconds per optimizer step, DDP all-reduce included.
 # One run fits one session. There is no resume: TRACED's step resume skips micro-batches but counts them as
 # optimizer steps, and its epoch resume restarts the step count, so with accumulation both would change the budget.
 # A run that is cut is rerun from the start.
 set -euo pipefail
 : "${REV:?}" "${ARM:?}" "${LR:?}" "${DATA:?}"
-[[ ${PROBE:-0} == 1 || ( -s $DATA/train.json && -s $DATA/valid.json ) ]] || { echo "no train.json/valid.json in $DATA" >&2; ls /kaggle/input >&2; exit 1; }
+# Kaggle mounts a dataset at /kaggle/input/<name> or, on newer images, under /kaggle/input/datasets/<owner>/<name>.
+[[ -d $DATA ]] || DATA=$(find /kaggle/input -maxdepth 4 -type d -name "$(basename "$DATA")" 2>/dev/null | head -1)
+[[ ${PROBE:-0} == 1 || ( -s $DATA/train.json && -s $DATA/valid.json ) ]] || { echo "no train.json/valid.json in $DATA" >&2; ls -R /kaggle/input | head -20 >&2; exit 1; }
 start=$(date +%s)
 stamp() { echo "=== $(date -Iseconds) +$(( $(date +%s) - start ))s $* ==="; }
 
@@ -58,12 +62,18 @@ case $ARM in
   *) echo "ARM: fixpoint or mlm" >&2; exit 2 ;;
 esac
 [[ $LR == 2e-5 || $LR == 5e-5 ]] || { echo "LR: 2e-5 or 5e-5 (K5 grid)" >&2; exit 2; }
-out=/kaggle/working/p3/$ARM-lr$LR; [[ ${INIT:-unixcoder} == traced ]] && out=/kaggle/working/p3/traced-$ARM-lr$LR
+root_out=${OUT_ROOT:-/kaggle/working}
+out=$root_out/p3/$ARM-lr$LR; [[ ${INIT:-unixcoder} == traced ]] && out=$root_out/p3/traced-$ARM-lr$LR
+case ${GPUS:-2} in
+  2) launch=(--multi_gpu --num_processes 2); accumulation=128 ;;
+  1) launch=(--num_processes 1); accumulation=256 ;;  # 4 x 1 x 256 = 1,024, as 4 x 2 x 128 (E2 Amendment 2)
+  *) echo "GPUS: 1 or 2" >&2; exit 2 ;;
+esac
 steps=1190
 if [[ ${PROBE:-0} == 1 ]]; then
   # PROBE_LENGTHS (word counts, sampled at random) gives the programs a real length distribution; without it every program
   # is ~1,100 words, so every batch is cut at 1,024 tokens: the worst case for memory and time.
-  DATA=/tmp/probe_data; out=/kaggle/working/p3/probe; steps=4; mkdir -p "$DATA"
+  DATA=/tmp/probe_data; out=$root_out/p3/probe; steps=4; mkdir -p "$DATA"
   PROBE_LENGTHS=${PROBE_LENGTHS:-1098} "$py" - "$DATA" <<'PY'
 import json, os, random, sys
 random.seed(0)
@@ -87,10 +97,10 @@ fi
 mkdir -p "$out"
 stamp "pretrain $ARM lr=$LR init=${INIT:-unixcoder}"
 set +e  # keep going after a failed run, to list what was saved
-"$(dirname "$py")/accelerate" launch --multi_gpu --num_processes 2 --mixed_precision fp16 scripts/p3/pretrain.py \
+"$(dirname "$py")/accelerate" launch "${launch[@]}" --mixed_precision fp16 scripts/p3/pretrain.py \
   "${init[@]}" \
   --train_file "$DATA/train.json" --validation_file "$DATA/valid.json" --output_dir "$out" \
-  --per_device_train_batch_size 4 --per_device_eval_batch_size 4 --gradient_accumulation_steps 128 \
+  --per_device_train_batch_size 4 --per_device_eval_batch_size 4 --gradient_accumulation_steps "$accumulation" \
   --max_train_steps "$steps" --learning_rate "$LR" --max_seq_length 1024 --seed 42 \
   --loss_logging_steps 10 --cache_dir /tmp/cache --preprocessing_num_workers 4 \
   "${weights[@]}" 2>&1 | tr '\r' '\n' | tee "$out/train.log" | grep -v "it/s\]\|s/it\]"
