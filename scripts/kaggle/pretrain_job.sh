@@ -46,8 +46,9 @@ case ${INIT:-unixcoder} in
     conda run -n codebench pip install -q gdown
     bash code-bench/scripts/fetch_data.sh traced
     # The release's abstract-value head has 17 classes, E2's 16: that head starts fresh (E25).
-    init=(--model_name_or_path "$repo/code-bench/data/raw/traced/ICSE_2024_release_20231110/checkpoints/traced_2e-5"
-          --ignore_mismatched_sizes) ;;
+    ckpt=$repo/code-bench/data/raw/traced/ICSE_2024_release_20231110/checkpoints/traced_2e-5
+    echo "fca0789aaadb423417f23b0ba51d2b1588200d441ba6a2f22baaa094fc1e8329  $ckpt/pytorch_model.bin" | sha256sum -c -
+    init=(--model_name_or_path "$ckpt" --ignore_mismatched_sizes) ;;
   *) echo "INIT: unixcoder or traced" >&2; exit 2 ;;
 esac
 case $ARM in
@@ -84,7 +85,7 @@ PY
   memwatch=$!
 fi
 mkdir -p "$out"
-stamp "pretrain $ARM lr=$LR"
+stamp "pretrain $ARM lr=$LR init=${INIT:-unixcoder}"
 set +e  # keep going after a failed run, to list what was saved
 "$(dirname "$py")/accelerate" launch --multi_gpu --num_processes 2 --mixed_precision fp16 scripts/p3/pretrain.py \
   "${init[@]}" \
