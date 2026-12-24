@@ -1,0 +1,3 @@
+(library
+ (name fixpoint_pdg)
+ (libraries frama-c.kernel frama-c-eva.core frama-c-pdg.core frama-c-pdg.types.core yojson))
