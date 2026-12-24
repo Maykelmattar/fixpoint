@@ -6,10 +6,10 @@ plan_sections: ["Phase 1: Reproducing the state of the art", "Phase 3: Training 
 experiments: [E2, E3, E25]
 agent: claude
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 PLAN's M1 row "Execution estimation": regenerate TRACED's branch-coverage and runtime-value task (Table 3), which

@@ -6,10 +6,10 @@ plan_sections: ["Phase 2: Static-fact data at scale", "Fairness rules"]
 experiments: [E2, E3, E7, E13]
 agent: gemini
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-22
-done: ""
+done: 2026-12-22
 ---
 # Goal
 docs/PLAN.md Phase 2 "Decontamination (before any training)": remove every project in an evaluation set, filter

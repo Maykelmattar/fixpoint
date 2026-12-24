@@ -6,10 +6,10 @@ plan_sections: ["Phase 2: Static-fact data at scale", "Experiments"]
 experiments: [E1]
 agent: gemini
 risk: high
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-22
-done: ""
+done: 2026-12-22
 ---
 # Goal
 docs/PLAN.md Phase 2 quality controls 2 and 3 and experiment E1: on CodeNet programs that have test inputs, run them
