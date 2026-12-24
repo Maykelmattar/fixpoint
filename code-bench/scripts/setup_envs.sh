@@ -39,11 +39,17 @@ for target in $targets; do
       lib=$(conda run -n traced python -c 'import site; print(site.getsitepackages()[0])')/torch/lib/libtorch_cpu.so
       "$(dirname "$pip")/patchelf" --clear-execstack "$lib"
       # TRACED's clone script needs apex.amp for --fp16; 22.03 still has it and builds python-only.
-      tmp=$(mktemp -d)
-      git clone -q --depth 1 --branch 22.03 https://github.com/NVIDIA/apex.git "$tmp/apex"
-      "$pip" install --no-build-isolation --no-cache-dir "$tmp/apex"
-      rm -rf "$tmp"
-      (cd /tmp && conda run -n traced python -c 'import torch, apex.amp')
+      # Its setup.py fails on a machine without a GPU (a Kaggle CPU smoke session), where nothing runs with --fp16,
+      # so it is installed only where nvidia-smi sees a GPU.
+      if nvidia-smi -L >/dev/null 2>&1; then
+        tmp=$(mktemp -d)
+        git clone -q --depth 1 --branch 22.03 https://github.com/NVIDIA/apex.git "$tmp/apex"
+        "$pip" install --no-build-isolation --no-cache-dir "$tmp/apex"
+        rm -rf "$tmp"
+        (cd /tmp && conda run -n traced python -c 'import torch, apex.amp')
+      else
+        echo "setup_envs: no GPU, apex not installed (only --fp16 runs of TRACED's clone script need it)" >&2
+      fi
       ;;
     codebench)
       has_env codebench || conda create -n codebench python=3.11 -y

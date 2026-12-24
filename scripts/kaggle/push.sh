@@ -12,8 +12,10 @@ git -C "$root" branch -r --contains "$rev" | grep -q . || { echo "$rev is not on
 [[ $indices =~ ^[0-9]+( [0-9]+)*$ ]] || { echo "indices: space-separated numbers" >&2; exit 2; }
 user=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p'); user=${user:-collaborator}
 dir=$(mktemp -d)
+# The kernel runs the job script of the same commit it checks out, not this working tree's copy.
+git -C "$root" show "$rev:scripts/kaggle/job.sh" > "$dir/job.sh"
 # A script kernel uploads only its code file, so job.sh goes inside it.
-REV=$rev INDICES=$indices python3 -I - "$root/scripts/kaggle/job.sh" "$dir/kernel.py" <<'PY'
+REV=$rev INDICES=$indices python3 -I - "$dir/job.sh" "$dir/kernel.py" <<'PY'
 import os, sys
 job, out = sys.argv[1:]
 body = open(job).read()

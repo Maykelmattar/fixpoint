@@ -194,8 +194,27 @@ class SyncAtStepAccelerator(traced.Accelerator):
     sum, so the update is the same as before (averaging is linear) and only the communication changes. It is the
     same for every arm."""
 
+    def __init__(self, *args, **kwargs):
+        # accelerate 0.14 otherwise steps a prepared scheduler once per process at each optimizer step
+        # (split_batches=False), so with 2 processes TRACED's linear decay over --max_train_steps reached 0 at half
+        # the steps. Stepping it once per optimizer step makes the schedule the same for any number of GPUs
+        # (E2 Amendment 2). The schedule then also advances on an fp16-overflow skip, the same for every arm.
+        kwargs.setdefault("step_scheduler_with_optimizer", False)
+        super().__init__(*args, **kwargs)
+
     def prepare(self, *args):
         out = super().prepare(*args)
+        if len(out) == 5 and hasattr(out[4], "get_last_lr"):
+            scheduler, count = out[4], {"n": 0}
+            step = scheduler.step
+
+            def logged_step(*a, **k):  # the learning rate in train.log: the first 5 steps, then every 50
+                step(*a, **k)
+                count["n"] += 1
+                if count["n"] <= 5 or count["n"] % 50 == 0:
+                    print(f"lr after optimizer step {count['n']}: {scheduler.get_last_lr()[0]:.3e}", flush=True)
+
+            scheduler.step = logged_step
         if self.num_processes > 1 and len(out) == 5 and hasattr(out[0], "require_backward_grad_sync"):
             model, train_loader, accumulation = out[0], out[2], SETTINGS["accumulation"]
             last, state = len(train_loader) - 1, {"step": 0}
