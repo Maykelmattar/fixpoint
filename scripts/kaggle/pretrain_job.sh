@@ -17,7 +17,9 @@
 set -euo pipefail
 : "${REV:?}" "${ARM:?}" "${LR:?}" "${DATA:?}"
 # Kaggle mounts a dataset at /kaggle/input/<name> or, on newer images, under /kaggle/input/datasets/<owner>/<name>.
-[[ -d $DATA ]] || DATA=$(find /kaggle/input -maxdepth 4 -type d -name "$(basename "$DATA")" 2>/dev/null | head -1)
+if [[ ! -d $DATA && -d /kaggle/input ]]; then
+  DATA=$(find /kaggle/input -maxdepth 4 -type d -name "$(basename "$DATA")" 2>/dev/null | head -1 || true)
+fi
 [[ ${PROBE:-0} == 1 || ( -s $DATA/train.json && -s $DATA/valid.json ) ]] || { echo "no train.json/valid.json in $DATA" >&2; ls -R /kaggle/input | head -20 >&2; exit 1; }
 start=$(date +%s)
 stamp() { echo "=== $(date -Iseconds) +$(( $(date +%s) - start ))s $* ==="; }
