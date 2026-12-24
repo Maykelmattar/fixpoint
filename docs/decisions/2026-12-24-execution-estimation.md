@@ -36,7 +36,16 @@ The paper does not give the epochs, the batch size, the selection rule, or which
   - Test and valid were already held out of the Fixpoint pretraining corpus (Phase 2 decontamination).
 - **Runs:** for each problem, the (accepted submission, input) pairs are shuffled with seed 0 and traced in that
   order. Tracing stops when the problem has its cap of kept runs (test 80, valid 8, train 8) or after 3 × cap
-  tries. Test's 80 per problem puts it near TRACED's 13,116 examples.
+  tries.
+  - Built: test 6,552 examples from 153 of 169 problems (53 reach the cap), valid 1,117 from 164 of 178, train
+    15,197 from 2,425 of 2,891. Test is half TRACED's 13,116: 116 test problems stop short of the cap, when their
+    3 × cap tries or their (submission, input) pairs run out.
+  - Test kept 6,552 of the 8,897 runs it tried. Most of the rest were too long (1,080) or did not match the
+    expected output when run natively (843); `<split>.counts.json` has every reason.
+  - Labels: test has 55,959 branches (61.7% taken) and 245,839 values (64.2% `POSITIVE-REG`).
+  - Majority class of train (taken; `POSITIVE-REG`) on test, before the 960-token cut: full path 42.3, branch
+    accuracy 61.7, full execution 13.4, per-variable accuracy 64.2. `exec_finetune.py` reports the same baseline on
+    the tokens each model sees.
   - The tracer runs at 10,000 steps and 30 s. A run is kept only if it is `traced_ok`: it exits normally, and
     its output matches CodeNet's expected output.
 - **Layout:** the program is traced as rewritten with each statement, branch body and `case` on its own line.
