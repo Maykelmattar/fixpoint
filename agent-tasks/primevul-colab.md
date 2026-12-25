@@ -51,4 +51,5 @@ sees its unit price before any real run.
   - Mode: `bf16` for all 12 runs, by the record's rule (`tf32` ran out of memory in the probe). It fits the 40 GB
     card, the cheaper one.
   - Price per run on the 40 GB card: about (4.59 h + about 0.4 h setup) x 9.59 units/h, so about 48 units. Seed
-    123456's `unixcoder` and `traced` runs, about 96 units, fit the 2026-12-25 balance of 189.
+    123456's `unixcoder` and `traced` runs, about 96 units, fit the 2026-12-25 balance (189 before the probe).
+    Of that seed's four runs, three fit the balance; the fourth waits for the 2027-01-04 grant.
