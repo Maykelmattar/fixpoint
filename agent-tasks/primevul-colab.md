@@ -22,7 +22,7 @@ sees its unit price before any real run.
   - It records the GPU memory peak.
   - It projects the full run: its steps, an evaluation every 1,000 steps and at each epoch's end, and the test
     and paired predictions.
-  - It writes `probe.json` and stops, with no test predictions.
+  - It writes `probe-<precision>.json` and stops, with no test predictions.
 - **`scripts/colab/primevul_job.sh`:** clones the repository at a pinned commit and sets up the `traced` env. It
   fetches PrimeVul (sizes and SHA-256 checked), then runs the probe or `run.sh`. It refuses seeds outside E2's.
 - **`notebooks/colab_primevul.ipynb`:** for `fixpoint` and `mlm`, it downloads the selected pretraining kernel's

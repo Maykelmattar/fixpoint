@@ -27,18 +27,24 @@ The owner chose this on 2026-12-25, before any E2 result.
 Everything else is unchanged: data, epochs, batch 64, 512 tokens, learning rate, schedule, evaluation and selection.
 The data is the same for every arm.
 
-**2. Choosing the mode.**
-- A second probe measures `tf32` and `bf16` (scripts/colab/primevul_job.sh, `PROBE=1`).
-- E2's PrimeVul runs use `bf16` if its projected hours are at most 60% of `tf32`'s. Otherwise they use `tf32`, the
-  smaller change. A `tf32` run that does not fit the card's memory falls back to `bf16`.
-- One mode is used for all 12 runs and all four arms, so the arms differ only in their model.
+**2. Choosing the mode.** A second probe measures `tf32` and `bf16` (scripts/colab/primevul_job.sh, `PROBE=1`).
+- **Memory:** `tf32` keeps fp32 tensors, so it needs about the 41.4 GiB of fp32 and an 80 GB A100. `bf16` should also
+  fit the 40 GB card.
+- **The rule:** E2's PrimeVul runs use `bf16` if its projected hours are at most 60% of `tf32`'s. They also use `bf16`
+  if `tf32` failed in the probe. Otherwise they use `tf32`, the smaller change.
+- **Fixed once:** the mode is chosen once, from the probe, before the first real run. It then holds for all 12 runs
+  and all four arms, so the arms differ only in their model.
+  - Under `tf32`, a session that gets a 40 GB card is disconnected and retried; the notebook refuses to start there.
+  - No run falls back to another mode.
 
 **3. Three instalments.** The runs follow the compute grants:
 - Seed 123456 for all four arms on the current balance: `unixcoder` and `traced` first, `fixpoint` and `mlm` after
   E2's learning-rate selection.
 - Seed 42 after the 2027-01-04 grant.
 - Seed 43 after the next grant.
-- If the units run short, a seed's remaining runs wait for the next grant.
+- If the units run short, a seed's remaining runs wait for the next grant. A run starts only when the balance covers
+  its projected units (projected hours plus setup, times the card's units per hour), since a run cut off by the
+  balance has no resume and is lost.
 
 **Fairness.**
 - **Exploratory label (rule 7):** the change to the registered recipe is decided before any E2 result. PrimeVul's

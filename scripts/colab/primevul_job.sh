@@ -48,7 +48,8 @@ if [[ $MODEL == traced ]]; then  # the release checkpoint E2 registers (as scrip
 fi
 out=$OUT_ROOT/primevul/$NAME-seed$SEED
 rm -rf "$out"; mkdir -p "$out"
-printf 'rev %s\nmodel %s\nseed %s\nprecision %s\n' "$REV" "$MODEL" "$SEED" "$PRECISION" > "$out/provenance.txt"
+if [[ ${PROBE:-0} == 1 ]]; then mode="probe ${PROBE_PRECISIONS:-tf32 bf16}"; else mode=$PRECISION; fi
+printf 'rev %s\nmodel %s\nseed %s\nprecision %s\n' "$REV" "$MODEL" "$SEED" "$mode" > "$out/provenance.txt"
 [[ -f $MODEL/pytorch_model.bin ]] && echo "sha256 $(sha256sum "$MODEL/pytorch_model.bin" | cut -d' ' -f1)" >> "$out/provenance.txt"
 stamp "primevul $NAME ($MODEL) seed=$SEED precision=$PRECISION probe=${PROBE:-0}"
 set +e
@@ -58,15 +59,17 @@ if [[ ${PROBE:-0} == 1 ]]; then
     unixcoder) path=microsoft/unixcoder-base-nine ;;
     *) path=$MODEL ;;
   esac
-  status=0
+  # A mode that fails (tf32 runs out of memory on a 40 GB card) is logged; the probe succeeds if any mode measured.
   for precision in ${PROBE_PRECISIONS:-tf32 bf16}; do
     stamp "probe $precision"
     "$py" code-bench/benchmarks/primevul/train.py --model "$path" --data code-bench/data/primevul --out "$out" \
       --seed "$SEED" --probe-steps 200 --precision "$precision" 2>&1 | tee -a "$out/train.log"
     s=${PIPESTATUS[0]}
-    [[ $s == 0 ]] || status=$s
+    [[ $s == 0 ]] || { echo "probe $precision failed: status $s" | tee -a "$out/train.log" "$out/probe-failed.txt"; }
     rm -rf "$out/model"
   done
+  status=1
+  compgen -G "$out/probe-*.json" >/dev/null && status=0
 else
   SEED=$SEED PYTHON=$py PRECISION=$PRECISION bash code-bench/benchmarks/primevul/run.sh "$MODEL" "$out" 2>&1 | tee "$out/train.log"
   status=${PIPESTATUS[0]}
