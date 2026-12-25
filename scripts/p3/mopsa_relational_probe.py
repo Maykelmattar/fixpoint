@@ -10,9 +10,10 @@ AST finds the blocks). MOPSA runs with its packed relational configuration (c/ce
 relations within each function's variables, plus intervals) and prints its state at each of those points, once per
 abstract iteration and calling context.
 
-A relation counts only when every non-bottom state printed at that loop implies it (z3, over the reals). One of those
-states is MOPSA's stable loop invariant, so a kept relation holds there; prints of intermediate iterations can only
-drop relations, never add one. A relation is "new" when the intervals of the last printed state do not imply it.
+A relation counts only when every non-bottom state printed at that loop implies it (z3, over the reals). Together the
+prints cover every iteration and context: MOPSA prints the unrolled first iteration apart from its stable invariant,
+and each calling context apart. So a kept relation holds at every visit, and prints of intermediate iterations can
+only drop relations, never add one. A relation is "new" when the intervals of the last printed state do not imply it.
 Only relations between two or more program variables count (not MOPSA's auxiliary cells such as offset(p)). A run
 with any MOPSA assumption counts as unsound and gives no relations. Writes <out>/results.jsonl and prints a summary.
 """
@@ -53,7 +54,8 @@ def names(node) -> set[str]:
     while stack:
         n = stack.pop()
         if isinstance(n, dict):
-            if n.get("kind") == "DeclRefExpr" and (decl := n.get("referencedDecl", {})).get("kind") == "VarDecl":
+            if n.get("kind") == "DeclRefExpr" and (decl := n.get("referencedDecl", {})).get("kind") in (
+                    "VarDecl", "ParmVarDecl"):
                 out.add(decl.get("name"))
             stack.extend(n.get("inner") or [])
     return out
@@ -130,7 +132,7 @@ def constraint(text: str):
 def states(log: str, file: str) -> dict[tuple[int, int], list[dict]]:
     """Every state printed at each (line, column, 0-based as MOPSA prints it) of the file named `file`: {"bottom", "relations": [text], "intervals": {var: (lo,
     hi)}}. The packed configuration prints one numeric-relations block per pack."""
-    out, cur, section = {}, None, None
+    out, cur, section, wrapped = {}, None, None, None
     header = re.compile(rf"^(?:\S*/)?{re.escape(file)}:(\d+)\.(\d+)-")
     for line in log.splitlines():
         if m := header.match(line):
@@ -150,10 +152,13 @@ def states(log: str, file: str) -> dict[tuple[int, int], list[dict]]:
             for part in text.strip(" {},").split(","):
                 if part.strip() and part.strip() not in ("⊤", "⊥"):
                     cur["relations"].append(part.strip(" {}"))
-        elif section == "itv" and "⇀" in text:
-            var, _, bounds = text.partition("⇀")
-            lo, _, hi = bounds.strip(" ,[]").partition(",")
-            cur["intervals"][var.strip()] = (lo.strip(), hi.strip())
+        elif section == "itv" and ("⇀" in text or (wrapped and text.startswith("["))):
+            # MOPSA wraps a long `var ⇀` and puts its `[lo,hi]` on the next line.
+            var, _, bounds = text.partition("⇀") if "⇀" in text else (wrapped, "", text)
+            wrapped = var if not bounds.strip(" ,") else None
+            if wrapped is None:
+                lo, _, hi = bounds.strip(" ,[]").partition(",")
+                cur["intervals"][var.strip()] = (lo.strip(), hi.strip())
     return out
 
 

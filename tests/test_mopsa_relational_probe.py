@@ -49,6 +49,23 @@ def test_states_reads_relations_intervals_and_bottom():
     assert found[(5, 46)][0]["bottom"]
 
 
+def test_states_joins_an_interval_wrapped_onto_the_next_line():
+    log = f"""b.c:3.58-72
+   cur : 
+      float-itv ∪ int-itv : 
+         {IV} ⇀ 
+           [1,3],
+         {N} ⇀ [10,10] ,
+      heap : ∅,
+"""
+    assert mrel.states(log, "b.c")[(3, 58)][0]["intervals"] == {IV: ("1", "3"), N: ("10", "10")}
+
+
+def test_header_variables_include_parameters():
+    ref = {"kind": "DeclRefExpr", "referencedDecl": {"kind": "ParmVarDecl", "name": "n"}}
+    assert mrel.names({"kind": "BinaryOperator", "inner": [ref]}) == {"n"}
+
+
 def test_loop_blocks_follow_the_current_file_and_collect_enclosing_headers():
     ref = {"kind": "DeclRefExpr", "referencedDecl": {"kind": "VarDecl", "name": "n"}}
     body_inner = {"id": "b2", "kind": "CompoundStmt", "range": {"begin": {"offset": 40}, "end": {"offset": 50}}}

@@ -25,39 +25,44 @@ Phase 2 MOPSA run.
     full CPU, against 0.3 s packed.
 - **Which relations are kept.**
   - **Holds:** a relation counts only when every non-bottom state printed at that loop implies it (z3, over the
-    reals). One of those states is MOPSA's stable invariant, so every kept relation holds there.
-    - This is needed. The last state printed at a loop is not the invariant. In a test program it claimed
-      `s = 2i + 2` where every execution has `s = 2i`.
+    reals). Together the prints cover every iteration and calling context: MOPSA prints the unrolled first iteration
+    apart from its stable invariant, and each context apart. So a kept relation holds at every visit.
+    - This is needed: a single print is not the invariant. The last state printed at a loop can hold a relation an
+      earlier iteration breaks. A review found `9i + 2c ≤ 163` in an intermediate state of p02496/s208191593, false at
+      i = 0, c = 'S'; the rule drops it.
     - Prints of intermediate iterations can only drop relations, never add one.
   - **New:** the intervals of the last printed state do not imply the relation.
   - **Beyond guard:** not every variable it links appears in the header of the loop or of an enclosing loop. A
-    header is a `for`'s three parts, or a `while`'s or `do`'s condition. Relations among header variables mostly
-    restate the guard (`n ≥ i + 1` for `i < n`), which the source already shows.
+    header is a `for`'s three parts, or a `while`'s or `do`'s condition, and its variables include function
+    parameters. Relations among header variables mostly restate the guard (`n ≥ i + 1` for `i < n`), which the
+    source already shows.
   - Only relations between two or more program variables count, not auxiliary cells such as `offset(p)`. A run
     with any MOPSA assumption would count as unsound and give no relations.
 
 ## Results
 
-Outputs are in `data/p3/mopsa-rel-probe/` (not committed) and in `mopsa-rel-probe.summary.json`.
+Outputs are in `data/p3/mopsa-rel-probe/` (not committed) and in `mopsa-rel-probe.summary.json`. Review fixed two
+parser bugs before these numbers: function parameters were missing from the header variables, and an interval MOPSA
+wraps onto a second line was dropped.
 
 | measure | value |
 |---|---:|
 | sound runs | 200 of 200 |
-| median time per program | 0.57 s (max 4.7 s) |
+| time per program, MOPSA only | median 0.36 s, mean 0.44 s, max 3.0 s (an earlier run of the same sample: mean 0.67 s) |
 | loops instrumented and reached | 402 |
-| loops with a new relation | 235 (58.5%) |
-| loops with a relation beyond the guards | 69 (17.2%) |
+| loops with a new relation | 237 (59.0%) |
+| loops with a relation beyond the guards | 67 (16.7%) |
 | programs with a relation beyond the guards | 44 of 200 |
-| relations kept / new / beyond the guards | 363 / 361 / 116 |
+| relations kept / new / beyond the guards | 365 / 363 / 91 |
 
-Most new relations restate a loop guard. The 87 distinct relations beyond the guards (counted once per program)
-are of four kinds:
+Most new relations restate a loop guard. The 75 distinct relations beyond the guards (counted once per program)
+include:
 - **Counters tied to the loop index:** `i ≥ count`, `i = cnt`, `count = i + 1`, `j ≤ i + 1`. These are the facts a
   relational domain adds. Intervals give `count` and `i` separate ranges, not their link.
-- **Equalities between variables:** `v = x`, `newleft = left`, `adding = potion`, 23 of the 87 in all.
-- **Copies:** 8 are `x = x` once locations are stripped, between two variables with the same name. Most are probably a
-  parameter and the argument it was called with (MOPSA inlines calls), or a shadowed variable.
-- **Convex-hull facets:** 10 of the 87 have a coefficient above 1, such as `2c ≥ 3i + 127` and `j + 3001i ≥ ans`.
+- **Equalities between variables:** 16 of the 75, such as `v = x` and `newleft = left`. Some are counters too
+  (`i = cnt`), and 3 are `x = x` once locations are stripped: two variables with the same name, such as a shadowed
+  variable.
+- **Convex-hull facets:** 10 of the 75 have a coefficient above 1, such as `2c ≥ 3i + 127` and `j + 3001i ≥ ans`.
   They are true (checked by hand on p02496/s208191593: they hold for all four (i, c) pairs), but they are an artifact
   of the hull rather than a fact a reader would state.
 
@@ -72,12 +77,13 @@ MOPSA's relations stay a candidate for the second encoder version, decided when 
 registered, together with `dependencies` and `pointer_targets`. If it is taken:
 - **Label:** relations beyond the guards, at loop heads, as a pairwise variable–variable objective (linked or not,
   with the relation's kind as a class: `=`, `≤`, `≥`). Hull facets with a coefficient above 1 are left out.
-- **Cost:** about 0.57 s × 121,192 programs over 3 jobs ≈ 6.4 h on this laptop, as cheap as the dependence plugin.
-- **Signal:** sparse. 17% of loops and 22% of programs (44 of 200) get a relation beyond the guards. It covers about
-  half as many loops as the dependence plugin covers lines (`docs/decisions/2026-12-24-pdg-probe.md`), so on its own
-  it is a weak family.
+- **Cost:** a mean of 0.44–0.67 s of MOPSA per program, plus about 20% for clang and z3. That is about 6–9 h for
+  121,192 programs on 3 jobs, about twice the dependence plugin's 3.5 h (`docs/decisions/2026-12-24-pdg-probe.md`,
+  from its mean with Eva).
+- **Signal:** sparse. 16.7% of loops and 22% of programs (44 of 200) get a relation beyond the guards. The dependence
+  plugin gives 58.5% of lines a data dependence, about 3.5 times as dense, and 67 loops here stand against about 1,500
+  lines there. On its own it is a weak family.
 
 Open questions for the label definition:
 - Whether "new" should be measured against Eva's intervals, which E2's value facts already use, instead of MOPSA's own.
-- How to tell a parameter–argument copy from two distinct variables.
 - Whether loops without braces are worth instrumenting, since the probe skips them.
