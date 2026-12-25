@@ -13,7 +13,9 @@ temporaries are skipped). Its targets are classified:
   a name match would guess;
 - `heap`: a `malloc`-family block, named by its call's line (`__malloc_main_l14`);
 - `other`: string literals, libc variables and anything else.
-A fact is informative when it has a `variable` or `heap` target. It is `via_parameter` when the pointer is a parameter
+A fact is informative when it has a `variable` or `heap` target, and non-trivial when a name match in the source
+cannot give it: a `variable` target the source does not assign to the pointer (`p = buf`), or a `heap` block whose
+allocation line does not name it (`p = malloc(...)`; a variable-length array is lowered to an allocation too). It is `via_parameter` when the pointer is a parameter
 of the function the access is in, so its targets come from the callers: a name match in the function cannot find
 them. Facts are counted once per (line, pointer, target set).
 """
@@ -97,10 +99,21 @@ def program(facts: Path) -> dict:
         name = re.compile(rf"\b{re.escape(source_name(ptr, idents))}\b")
         heap_lines = [int(m.group(1)) for b in bases(r["targets"]) if (m := HEAP.match(b))]
         heap_named = bool(heap_lines) and all(line <= len(lines) and name.search(lines[line - 1]) for line in heap_lines)
-        seen.add((r["line"], ptr, tuple(sorted(bases(r["targets"]))), kinds, via_parameter, heap_named))
+        # CIL lowers a variable-length array `int a[n]` to an allocation too: its line has no allocation call.
+        vla = bool(heap_lines) and all(line <= len(lines) and "alloc" not in lines[line - 1] for line in heap_lines)
+        # Likewise a variable target the source assigns to the pointer (`p = buf`, `pt = &start`, `int *p = &x`).
+        targets_named = {source_name(b, idents, functions) for b in bases(r["targets"])
+                         if classify(b, ptr, idents, functions) == "variable"}
+        assigned = bool(targets_named) and all(
+            re.search(rf"\b{re.escape(source_name(ptr, idents))}\s*=(?!=)[^;]*\b{re.escape(t)}\b", source)
+            for t in targets_named)
+        non_trivial = ("variable" in kinds and not assigned) or ("heap" in kinds and not heap_named)
+        seen.add((r["line"], ptr, tuple(sorted(bases(r["targets"]))), kinds, via_parameter, heap_named, vla,
+                  assigned, non_trivial))
     return {"address": len(address), "through_pointer": len(seen),
             "facts": [{"line": line, "kinds": list(kinds), "n_targets": len(targets), "via_parameter": via,
-                       "heap_named": named} for line, _, targets, kinds, via, named in seen],
+                       "heap_named": named, "vla": vla, "variable_assigned": assigned, "non_trivial": nt}
+                      for line, _, targets, kinds, via, named, vla, assigned, nt in seen],
             "lines": len({r["line"] for r in address})}
 
 
@@ -128,10 +141,15 @@ def main() -> None:
         "informative_with_heap_only": sum(set(f["kinds"]) <= {"heap", "other", "same_name"} and "heap" in f["kinds"]
                                           for f in informative),
         "heap_named_on_allocation_line": sum(f["heap_named"] for f in facts if "heap" in f["kinds"]),
-        # Not readable off the source: a target variable of another name, or a heap block allocated elsewhere.
-        "non_trivial": sum("variable" in f["kinds"] or ("heap" in f["kinds"] and not f["heap_named"]) for f in facts),
-        "programs_with_non_trivial": sum(any("variable" in f["kinds"] or ("heap" in f["kinds"] and not f["heap_named"])
-                                             for f in r["facts"]) for r in results),
+        "heap_vla": sum(f["vla"] for f in facts if "heap" in f["kinds"]),
+        "variable_assigned_in_source": sum(f["variable_assigned"] for f in facts),
+        # Not readable off the source: a variable target the source does not assign to the pointer, or a heap block
+        # whose allocation line does not name it.
+        "non_trivial": sum(f["non_trivial"] for f in facts),
+        "programs_with_non_trivial": sum(any(f["non_trivial"] for f in r["facts"]) for r in results),
+        "non_trivial_via_parameter": sum(f["non_trivial"] and f["via_parameter"] for f in facts),
+        "programs_with_non_trivial_via_parameter": sum(any(f["non_trivial"] and f["via_parameter"] for f in r["facts"])
+                                                       for r in results),
         "programs_with_via_parameter": sum(any(f["via_parameter"] for f in r["facts"]) for r in results),
         "informative_via_parameter": sum(f["via_parameter"] for f in informative),
         "variable_via_parameter": sum(f["via_parameter"] and "variable" in f["kinds"] for f in informative),

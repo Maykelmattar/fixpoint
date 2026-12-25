@@ -55,5 +55,23 @@ def test_program(tmp_path):
     result = probe.program(facts)
     by_line = {f["line"]: f for f in result["facts"]}
     assert set(by_line) == {3, 7}  # a[0] is a direct array access
-    assert by_line[3] == {"line": 3, "kinds": ["variable"], "n_targets": 1, "via_parameter": True, "heap_named": False}
+    assert by_line[3] == {"line": 3, "kinds": ["variable"], "n_targets": 1, "via_parameter": True, "heap_named": False,
+                          "vla": False, "variable_assigned": False, "non_trivial": True}
     assert by_line[7]["kinds"] == ["heap"] and by_line[7]["heap_named"] and not by_line[7]["via_parameter"]
+    assert not by_line[7]["vla"] and not by_line[7]["non_trivial"]
+
+
+def test_assigned_and_vla(tmp_path):
+    source = tmp_path / "s.c"
+    source.write_text("int main(void) {\n  int n = 3, buf[4];\n  int *p = buf;\n  int a[n];\n  *p = 1;\n"
+                      "  a[0] = 2;\n  return 0;\n}\n")
+    rows = [{"tool": "eva", "file": str(source), "path": str(source), **kw} for kw in (
+        {"kind": "function", "function": "main", "line": 1},
+        {"kind": "address", "function": "main", "line": 5, "lval": "*p", "targets": "{{ buf -> {0} }} (size:<32>)"},
+        {"kind": "address", "function": "main", "line": 6, "lval": "*(a + 0)",
+         "targets": "{{ __malloc_main_l4 -> {0} }} (size:<32>)"})]
+    facts = tmp_path / "facts.jsonl"
+    facts.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    by_line = {f["line"]: f for f in probe.program(facts)["facts"]}
+    assert by_line[5]["variable_assigned"] and not by_line[5]["non_trivial"]  # `int *p = buf;`
+    assert by_line[6]["vla"] and by_line[6]["heap_named"] and not by_line[6]["non_trivial"]  # `int a[n];`
