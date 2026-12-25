@@ -44,3 +44,8 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   the data dependencies through libc state, such as one `printf` on another through stdout: 593 of 3,548 line pairs
   on the 200 sampled programs, plus 16 spurious ones, at no measurable cost. Problem 2 is settled by counting line
   pairs once. Two problems stay open: implicit zero initialisers, and libc specs without `\from` on the destination.
+- 2026-12-25: pointer targets probed from Phase 2's Eva `address` facts (`docs/decisions/2026-12-25-pointer-targets-probe.md`,
+  `scripts/p3/pointer_targets_probe.py`), with no new analysis. Of 5,000 sampled programs, 344 (6.9%) have a
+  non-trivial pointer-target fact (1,553 facts); most go through a parameter, such as a `qsort` comparator reading
+  the caller's array. 89% of heap targets are named on their allocation line. Coverage is thin; decided with the
+  other families after E2.
