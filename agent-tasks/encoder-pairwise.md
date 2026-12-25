@@ -49,3 +49,7 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   non-trivial pointer-target fact (1,278 facts). 85% of them go through a parameter, such as a `qsort` comparator
   reading the caller's array. Facts whose pointer is assigned or allocated in view are trivial. Coverage is thin; decided with the
   other families after E2.
+- 2026-12-25: `loop_bound` data checked (`docs/decisions/2026-12-25-loop-bound-type-bounds.md`). 15.5% of the CodeNet
+  set's kept bounds came from an int's range (2147483646 for `i < n` with an unconstrained `n`), not from the
+  program. The new `type_bound` rule in `fixpoint.meaning` drops them, leaving 18,319 bounds in 11,394 programs.
+  The CodeNet question set is rebuilt before any use.
