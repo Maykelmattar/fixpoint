@@ -2,11 +2,14 @@
 # Runs on a Colab A100 (notebooks/colab_primevul.ipynb): one PrimeVul fine-tuning run of E2, with the authors' recipe
 # as code-bench/benchmarks/primevul/run.sh has it (docs/decisions/2026-12-24-primevul-colab.md).
 #   REV=<commit> MODEL=unixcoder|traced|<checkpoint folder> NAME=<arm> SEED=123456|42|43 OUT_ROOT=<dir> bash primevul_job.sh
-#   PROBE=1 ...   200 training steps and one validation pass only: GPU memory peak, time per step and the projected
-#                 time of a full run (train.py --probe-steps), written to <out>/probe.json
+#   PRECISION=fp32|tf32|bf16   train.py --precision (default fp32, the authors' recipe; docs/decisions/2026-12-25-primevul-precision.md)
+#   PROBE=1 ...   200 training steps and one validation pass in each of PROBE_PRECISIONS (default "tf32 bf16"): GPU
+#                 memory peak, time per step and the projected time of a full run, in <out>/probe-<precision>.json
 # Output: <OUT_ROOT>/primevul/<NAME>-seed<SEED> with score.json and the predictions (no model weights).
 set -euo pipefail
 : "${REV:?}" "${MODEL:?}" "${NAME:?}" "${SEED:?}" "${OUT_ROOT:?}"
+PRECISION=${PRECISION:-fp32}
+[[ $PRECISION == fp32 || $PRECISION == tf32 || $PRECISION == bf16 ]] || { echo "PRECISION: fp32, tf32 or bf16" >&2; exit 2; }
 [[ $SEED == 123456 || $SEED == 42 || $SEED == 43 ]] || { echo "SEED: 123456, 42 or 43 (E2's PrimeVul seeds)" >&2; exit 2; }
 [[ $NAME =~ ^[a-z0-9-]+$ ]] || { echo "NAME: lower-case letters, digits and -" >&2; exit 2; }
 start=$(date +%s)
@@ -45,9 +48,10 @@ if [[ $MODEL == traced ]]; then  # the release checkpoint E2 registers (as scrip
 fi
 out=$OUT_ROOT/primevul/$NAME-seed$SEED
 rm -rf "$out"; mkdir -p "$out"
-printf 'rev %s\nmodel %s\nseed %s\n' "$REV" "$MODEL" "$SEED" > "$out/provenance.txt"
+if [[ ${PROBE:-0} == 1 ]]; then mode="probe ${PROBE_PRECISIONS:-tf32 bf16}"; else mode=$PRECISION; fi
+printf 'rev %s\nmodel %s\nseed %s\nprecision %s\n' "$REV" "$MODEL" "$SEED" "$mode" > "$out/provenance.txt"
 [[ -f $MODEL/pytorch_model.bin ]] && echo "sha256 $(sha256sum "$MODEL/pytorch_model.bin" | cut -d' ' -f1)" >> "$out/provenance.txt"
-stamp "primevul $NAME ($MODEL) seed=$SEED probe=${PROBE:-0}"
+stamp "primevul $NAME ($MODEL) seed=$SEED precision=$PRECISION probe=${PROBE:-0}"
 set +e
 if [[ ${PROBE:-0} == 1 ]]; then
   case $MODEL in
@@ -55,12 +59,19 @@ if [[ ${PROBE:-0} == 1 ]]; then
     unixcoder) path=microsoft/unixcoder-base-nine ;;
     *) path=$MODEL ;;
   esac
-  "$py" code-bench/benchmarks/primevul/train.py --model "$path" --data code-bench/data/primevul --out "$out" \
-    --seed "$SEED" --probe-steps 200 2>&1 | tee "$out/train.log"
-  status=${PIPESTATUS[0]}
-  rm -rf "$out/model"
+  # A mode that fails (tf32 runs out of memory on a 40 GB card) is logged; the probe succeeds if any mode measured.
+  for precision in ${PROBE_PRECISIONS:-tf32 bf16}; do
+    stamp "probe $precision"
+    "$py" code-bench/benchmarks/primevul/train.py --model "$path" --data code-bench/data/primevul --out "$out" \
+      --seed "$SEED" --probe-steps 200 --precision "$precision" 2>&1 | tee -a "$out/train.log"
+    s=${PIPESTATUS[0]}
+    [[ $s == 0 ]] || { echo "probe $precision failed: status $s" | tee -a "$out/train.log" "$out/probe-failed.txt"; }
+    rm -rf "$out/model"
+  done
+  status=1
+  compgen -G "$out/probe-*.json" >/dev/null && status=0
 else
-  SEED=$SEED PYTHON=$py bash code-bench/benchmarks/primevul/run.sh "$MODEL" "$out" 2>&1 | tee "$out/train.log"
+  SEED=$SEED PYTHON=$py PRECISION=$PRECISION bash code-bench/benchmarks/primevul/run.sh "$MODEL" "$out" 2>&1 | tee "$out/train.log"
   status=${PIPESTATUS[0]}
   [[ $status == 0 && ! -s $out/score.json ]] && status=1
 fi

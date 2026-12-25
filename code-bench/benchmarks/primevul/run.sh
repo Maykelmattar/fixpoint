@@ -21,6 +21,7 @@ out=${2:-$root/runs/primevul/$name-seed$seed$suffix}
 mkdir -p "$out"
 epochs=10
 [[ ${SMOKE:-0} == 1 ]] && epochs=1
-"$python" "$root/benchmarks/primevul/train.py" --model "$model_path" --data "$data" --out "$out" --seed "$seed" --epochs "$epochs"
+"$python" "$root/benchmarks/primevul/train.py" --model "$model_path" --data "$data" --out "$out" --seed "$seed" --epochs "$epochs" \
+  --precision "${PRECISION:-fp32}"
 "$python" -I "$root/benchmarks/primevul/score.py" --predictions-test "$out/predictions_test.jsonl" --predictions-paired "$out/predictions_paired.jsonl" --run "$out" ${PAIRS:+--pairs "$PAIRS"} | tee "$out/score.json"
 [[ ${KEEP_MODEL:-0} == 1 ]] || rm -rf "$out/model"

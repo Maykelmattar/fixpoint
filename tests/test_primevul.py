@@ -143,3 +143,15 @@ def test_train_probe_is_off_by_default_and_stops_before_the_epochs():
     source = (ROOT / "code-bench/benchmarks/primevul/train.py").read_text()
     assert '"--probe-steps", type=int, default=0' in source
     assert source.index("if args.probe_steps:") < source.index("for _ in range(args.epochs):")
+
+
+def test_colab_job_refuses_unknown_precision_and_defaults_stay_fp32():
+    import subprocess
+    job = ROOT / "scripts/colab/primevul_job.sh"
+    env = {"PATH": "/usr/bin:/bin", "REV": "x", "MODEL": "unixcoder", "OUT_ROOT": "/nonexistent", "NAME": "unixcoder",
+           "SEED": "42", "PRECISION": "fp16"}
+    bad = subprocess.run(["bash", str(job)], env=env, capture_output=True, text=True)
+    assert bad.returncode == 2 and "PRECISION" in bad.stderr
+    train = (ROOT / "code-bench/benchmarks/primevul/train.py").read_text()
+    assert 'choices=("fp32", "tf32", "bf16"), default="fp32"' in train
+    assert '--precision "${PRECISION:-fp32}"' in (ROOT / "code-bench/benchmarks/primevul/run.sh").read_text()
