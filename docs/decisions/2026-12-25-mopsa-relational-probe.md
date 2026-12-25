@@ -27,8 +27,8 @@ Phase 2 MOPSA run.
   - **Holds:** a relation counts only when every non-bottom state printed at that loop implies it (z3, over the
     reals). Together the prints cover every iteration and calling context: MOPSA prints the unrolled first iteration
     apart from its stable invariant, and each context apart. So a kept relation holds at every visit.
-    - This is needed: a single print is not the invariant. The last state printed at a loop can hold a relation an
-      earlier iteration breaks. A review found `9i + 2c ≤ 163` in an intermediate state of p02496/s208191593, false at
+    - This is needed: a single print is not the invariant. A single printed state can hold a relation another
+      iteration breaks. A review found `9i + 2c ≤ 163` in an intermediate state of p02496/s208191593, false at
       i = 0, c = 'S'; the rule drops it.
     - Prints of intermediate iterations can only drop relations, never add one.
   - **New:** the intervals of the last printed state do not imply the relation.
