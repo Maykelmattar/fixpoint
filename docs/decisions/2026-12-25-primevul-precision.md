@@ -31,7 +31,9 @@ The data is the same for every arm.
 - **Memory:** `tf32` keeps fp32 tensors, so it needs about the 41.4 GiB of fp32 and an 80 GB A100. `bf16` should also
   fit the 40 GB card.
 - **The rule:** E2's PrimeVul runs use `bf16` if its projected hours are at most 60% of `tf32`'s. They also use `bf16`
-  if `tf32` failed in the probe. Otherwise they use `tf32`, the smaller change.
+  if `tf32` ran out of GPU memory in the probe. Otherwise they use `tf32`, the smaller change. A `tf32` failure of
+  another kind (a download error, for example) means the probe is rerun.
+  - The probe should run on the 80 GB card. On the 40 GB card `tf32` cannot fit, so the card alone would choose `bf16`.
 - **Fixed once:** the mode is chosen once, from the probe, before the first real run. It then holds for all 12 runs
   and all four arms, so the arms differ only in their model.
   - Under `tf32`, a session that gets a 40 GB card is disconnected and retried; the notebook refuses to start there.
