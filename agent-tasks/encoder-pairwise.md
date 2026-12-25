@@ -40,3 +40,6 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   `scripts/p3/mopsa_relational_probe.py`). 200 of 200 runs were sound, at a mean of 0.44–0.67 s each. 16.7% of the 402
   loops get a relation beyond the loop guards, such as `i = cnt` or `count = i + 1`. It stays a candidate, decided
   with the other second-version families.
+- 2026-12-25: dependence problem 1 fixed (`docs/decisions/2026-12-24-pdg-probe.md`). The plugin's new `prog_data` drops
+  the data dependencies through libc state, such as one `printf` on another through stdout: 609 of 3,548 line pairs
+  (17%) on the 200 sampled programs, at no measurable cost. Problem 2 is settled by counting line pairs once.
