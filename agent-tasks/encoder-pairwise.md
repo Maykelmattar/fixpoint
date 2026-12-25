@@ -36,3 +36,7 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   `frama_c/pdg/fixpoint_pdg.ml` and `scripts/p3/pdg_probe.py` analysed 200 of 200 sampled programs, at a median 0.26 s each.
   58.5% of lines have a data dependence and 54.4% a control dependence. Two open problems remain for the label
   definition.
+- 2026-12-25: MOPSA relational candidate probed (`docs/decisions/2026-12-25-mopsa-relational-probe.md`,
+  `scripts/p3/mopsa_relational_probe.py`). 200 of 200 runs were sound, at a mean of 0.44–0.67 s each. 16.7% of the 402
+  loops get a relation beyond the loop guards, such as `i = cnt` or `count = i + 1`. It stays a candidate, decided
+  with the other second-version families.
