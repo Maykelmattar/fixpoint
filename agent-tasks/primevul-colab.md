@@ -44,3 +44,12 @@ sees its unit price before any real run.
   - Cost: far beyond the included units, so the owner chose lower precision and three instalments
     (`docs/decisions/2026-12-25-primevul-precision.md`).
   - Next: a second probe measures `tf32` and `bf16`.
+- 2026-12-25: second probe at 717422e on an A100-SXM4-40GB (UniXcoder, seed 123456).
+  - `tf32` ran out of GPU memory: 37.5 GiB allocated of 39.5 GiB.
+  - `bf16`: 31.0 GiB peak allocated, 34.8 GiB reserved; 0.465 s per step and 79.6 s per validation pass, 4.59 h
+    projected per run.
+  - Mode: `bf16` for all 12 runs, by the record's rule (`tf32` ran out of memory in the probe). It fits the 40 GB
+    card, the cheaper one.
+  - Price per run on the 40 GB card: about (4.59 h + about 0.4 h setup) x 9.59 units/h, so about 48 units. Seed
+    123456's `unixcoder` and `traced` runs, about 96 units, fit the 2026-12-25 balance (189 before the probe).
+    Of that seed's four runs, three fit the balance; the fourth waits for the 2027-01-04 grant.

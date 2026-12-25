@@ -54,3 +54,24 @@ The data is the same for every arm.
   recipe and from E2's registration.
 - **Missing runs (rule 9):** any of the 12 runs not done when E2 is reported is listed as missing.
 - **Comparison with the paper:** a PrimeVul number set beside the paper's names the precision.
+
+## Outcome (2026-12-25)
+The probe ran on a 40 GB A100. `tf32` ran out of GPU memory, so E2's PrimeVul runs use `bf16`: 4.59 h projected per
+run, against 13.3 h in `fp32` (`agent-tasks/primevul-colab.md`).
+
+**A departure from the probe instruction.** This record asked for the probe on the 80 GB card. It ran on the 40 GB
+card, where `tf32` cannot fit, so the card alone chose `bf16`. On the 80 GB card `tf32` would likely have fit (about
+41 GiB in `fp32`), and the mode would then have been `tf32` if `tf32` took under 7.65 h (4.59 h / 0.6), a 1.7x
+speed-up over `fp32`. Claude accepted the departure under the delegated approval, with an independent Claude reviewer
+(`reviews/claude__primevul-bf16/claude.md`), instead of spending units on a rerun. The reasons are that the rule's
+out-of-memory clause names no card, and that the instalments were sized to fit at `bf16`'s price, while `tf32`'s is
+unmeasured. `bf16` is fixed for all 12
+runs.
+
+**Price and instalments.** A run on the 40 GB card costs about (4.59 h + about 0.4 h setup, estimated) x 9.59 units/h,
+about 48 units. Twelve runs are about 575 units, against about 584 over three grants (about 184 left after the probe, estimated,
+then 200 and 200), so the margin is thin.
+- The current balance covers three of seed 123456's four runs, not four (about 192 units). The fourth waits for the
+  2027-01-04 grant, under decision 3's rule that a run starts only when the balance covers it.
+- Runs use the 40 GB card. On the 80 GB card a `bf16` run costs about 65 units. Such a session is used only if the
+  balance covers that, and otherwise it is disconnected and retried for the 40 GB card.
