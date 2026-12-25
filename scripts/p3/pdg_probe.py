@@ -6,7 +6,8 @@
 Each program is analysed as Phase 2 analysed it (`fixpoint.frama_c.run_eva`'s parsing options, -rte, then Eva with
 the spec's options), with Frama-C's PDG dumped by frama_c/pdg instead of the Phase 2 facts. Only statements of the
 program's own source count; Frama-C's libc does not. Dependencies are counted between distinct lines, the way a
-line-level pairwise label would see them. Writes <out>/<problem>/<submission>.jsonl, and prints a JSON summary.
+line-level pairwise label would see them. `prog_data` is `data` without the dependencies through libc's state.
+Writes <out>/<problem>/<submission>.jsonl, and prints a JSON summary.
 """
 
 import argparse
@@ -44,7 +45,7 @@ def run(spec: str, out: str, timeout: float) -> dict:
     deps = [r for r in rows if r["fact"] == "dependence" and Path(r["file"]).name in own]
     lines = {r["line"] for r in deps}
     pairs = {kind: {(r["line"], line) for r in deps for _, line in r[kind] if line != r["line"]}
-             for kind in ("data", "ctrl", "addr")}
+             for kind in ("data", "prog_data", "ctrl", "addr")}
     return {"spec": spec, "error": None, "seconds": seconds, "lines": len(lines),
             "unavailable": sum(r["fact"] == "pdg_unavailable" for r in rows),
             **{f"{kind}_pairs": len(p) for kind, p in pairs.items()},
@@ -79,7 +80,7 @@ def main() -> None:
                "failed": sum(r["error"] not in (None, "timeout") for r in results),
                "pdg_unavailable_functions": sum(r["unavailable"] for r in ok),
                "seconds_median": median("seconds"), "lines": lines}
-    for kind in ("data", "ctrl", "addr"):
+    for kind in ("data", "prog_data", "ctrl", "addr"):
         summary[f"{kind}_pairs"] = sum(r[f"{kind}_pairs"] for r in ok)
         summary[f"share_of_lines_with_{kind}"] = round(sum(r[f"lines_with_{kind}"] for r in ok) / max(lines, 1), 3)
         summary[f"{kind}_pairs_median_per_program"] = median(f"{kind}_pairs")
