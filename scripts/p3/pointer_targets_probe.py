@@ -15,7 +15,8 @@ temporaries are skipped). Its targets are classified:
 - `other`: string literals, libc variables and anything else.
 A fact is informative when it has a `variable` or `heap` target, and non-trivial when a name match in the source
 cannot give it: a `variable` target the source does not assign to the pointer (`p = buf`), or a `heap` block whose
-allocation line does not name it (`p = malloc(...)`; a variable-length array is lowered to an allocation too). It is `via_parameter` when the pointer is a parameter
+allocation line does not name it (`p = malloc(...)`; a variable-length array is lowered to an allocation too).
+It is `via_parameter` when the pointer is a parameter
 of the function the access is in, so its targets come from the callers: a name match in the function cannot find
 them. Facts are counted once per (line, pointer, target set).
 """
