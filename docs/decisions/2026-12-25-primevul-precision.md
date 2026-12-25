@@ -54,3 +54,14 @@ The data is the same for every arm.
   recipe and from E2's registration.
 - **Missing runs (rule 9):** any of the 12 runs not done when E2 is reported is listed as missing.
 - **Comparison with the paper:** a PrimeVul number set beside the paper's names the precision.
+
+## Outcome (2026-12-25)
+The probe ran on a 40 GB A100. `tf32` ran out of GPU memory, so E2's PrimeVul runs use `bf16`: 4.59 h projected per
+run, against 13.3 h in `fp32` (`agent-tasks/primevul-colab.md`).
+
+This record asked for the probe on the 80 GB card, where `tf32` may have fit, so `tf32`'s speed was not measured. The
+rule is applied as written, since its out-of-memory clause names no card. Measuring `tf32` on the 80 GB card could
+only change the mode if `tf32` came under 7.65 h (4.59 h / 0.6). Even then, a `tf32` run on that card would cost more
+units than a `bf16` run on the 40 GB card unless it took under 3.4 h, faster than `bf16` itself (13.1 units/h
+against 9.59). The instalments are sized for `bf16` on the 40 GB
+card: 12 runs at about 48 units, about 580 units over three grants.
