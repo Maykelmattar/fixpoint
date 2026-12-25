@@ -46,10 +46,10 @@ def type_bound(answer: int) -> bool:
 
     When the loop's limit is an input Eva knows nothing about (a `scanf`ed `n`), the bound is the int range divided
     by the step, less the start: 2147483646 for `for (i = 1; i < n; i++)`, 1073741823 for a step of 2, 46340 for
-    `i * i <= n`. Such a bound says nothing about the program. Matched within 0.1% below INT_MAX / k for a step k of
-    at most 16, and within 10 below the integer square root of INT_MAX, 46340."""
-    return (any(UNBOUNDED / k * 0.999 <= answer <= UNBOUNDED / k for k in range(1, 17))
-            or 46330 <= answer <= 46341)
+    `i * i <= n`. Such a bound says nothing about the program. Matched within 0.1% below 2^31 / k + 1 for a step k of
+    at most 16 (the + 1 for a `<=` test), and near the integer square root of INT_MAX, 46340, or half of it."""
+    return (any(UNBOUNDED / k * 0.999 <= answer <= (UNBOUNDED + 1) / k + 1 for k in range(1, 17))
+            or 46330 <= answer <= 46343 or 23165 <= answer <= 23171)
 QUESTIONS = {
     "value_range": re.compile(r"Just before line (\d+) executes, which values can `(.+?)` hold\?"),
     "branch": re.compile(r"At line (\d+), can the condition `(.+)` be true\? Can it be false\?"),
