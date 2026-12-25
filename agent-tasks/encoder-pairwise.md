@@ -44,3 +44,7 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   the data dependencies through libc state, such as one `printf` on another through stdout: 593 of 3,548 line pairs
   on the 200 sampled programs, plus 16 spurious ones, at no measurable cost. Problem 2 is settled by counting line
   pairs once. Two problems stay open: implicit zero initialisers, and libc specs without `\from` on the destination.
+- 2026-12-25: `loop_bound` data checked (`docs/decisions/2026-12-25-loop-bound-type-bounds.md`). 15.5% of the CodeNet
+  set's kept bounds came from an int's range (2147483646 for `i < n` with an unconstrained `n`), not from the
+  program. The new `type_bound` rule in `fixpoint.meaning` drops them, leaving 18,319 bounds in 11,394 programs.
+  The CodeNet question set is rebuilt before any use.
