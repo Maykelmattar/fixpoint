@@ -17,7 +17,7 @@
    it is sound for the analysed entry point: a dependence that can occur on
    some execution is never missing.
 
-   Load with -load-module=eva,pdg,<this>.cmxs -fixpoint-pdg <file>. Kept apart
+   Load with -load-module=eva,pdg,inout,<this>.cmxs -fixpoint-pdg <file>. Kept apart
    from fixpoint_facts so that the Phase 2 facts stay as they were built. *)
 
 open Frama_c_kernel
