@@ -36,3 +36,11 @@ sees its unit price before any real run.
 2. Claude prices the 12 runs as (`projected_hours` + the job's setup time from its timestamps) × the A100's units per
    hour × 12, and the owner decides.
 3. The real runs: `unixcoder` and `traced` at 123456, 42 and 43, then `fixpoint` and `mlm` after the selection.
+
+# Progress
+- 2026-12-25: first probe on an A100-SXM4-80GB at ed60c27 (fp32, UniXcoder, seed 123456).
+  - Memory: 41.4 GiB peak allocated, 45.4 GiB reserved.
+  - Speed: 1.392 s per step and 196.6 s per validation pass, about 13.3 h per run.
+  - Cost: far beyond the included units, so the owner chose lower precision and three instalments
+    (`docs/decisions/2026-12-25-primevul-precision.md`).
+  - Next: a second probe measures `tf32` and `bf16`.

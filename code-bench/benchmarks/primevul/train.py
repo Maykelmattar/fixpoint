@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import random
 import time
@@ -37,10 +38,17 @@ def main():
     parser.add_argument("--seed", type=int, default=123456)
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--random-init", action="store_true")
+    parser.add_argument("--precision", choices=("fp32", "tf32", "bf16"), default="fp32",
+                        help="fp32: the authors' recipe; tf32: fp32 with TF32 tensor-core matrix multiplies (A100); "
+                             "bf16: also runs the model under bf16 autocast, the weights, optimizer and loss stay fp32")
     parser.add_argument("--probe-steps", type=int, default=0,
                         help="measure only: time this many training steps and one validation pass, print the GPU "
                              "memory peak and the projected time of the full run, then stop (no test predictions)")
     args = parser.parse_args()
+    # torch 1.12 turned TF32 matrix multiplies off by default (earlier versions had them on).
+    torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = args.precision != "fp32"
+    autocast = ((lambda: torch.autocast(device_type="cuda", dtype=torch.bfloat16)) if args.precision == "bf16"
+                else contextlib.nullcontext)
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -72,7 +80,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
 
     def probability(inputs):  # the authors' Model: sigmoid of the single logit
-        return torch.sigmoid(model(**{k: v.to(device) for k, v in inputs.items()}).logits[:, 0])
+        with autocast():
+            logits = model(**{k: v.to(device) for k, v in inputs.items()}).logits
+        return torch.sigmoid(logits[:, 0].float())
 
     def evaluate():
         nonlocal best_f1
@@ -120,8 +130,9 @@ def main():
         with torch.no_grad():
             for start in range(0, len(dataset), 128):
                 batch = [dataset[i] for i in range(start, min(start + 128, len(dataset)))]
-                logits = model(**{k: torch.stack([x[0][k] for x in batch]).to(device) for k in batch[0][0]}).logits
-                for (_, row), score in zip(batch, torch.sigmoid(logits[:, 0]).cpu().tolist()):
+                with autocast():
+                    logits = model(**{k: torch.stack([x[0][k] for x in batch]).to(device) for k in batch[0][0]}).logits
+                for (_, row), score in zip(batch, torch.sigmoid(logits[:, 0].float()).cpu().tolist()):
                     output.append({**row, "pred": int(score > 0.5), "score": score})
         (args.out / filename).write_text("".join(json.dumps(row) + "\n" for row in output))
 
@@ -166,11 +177,11 @@ def probe(args, train, valid, model, optimizer, scheduler, probability, evaluate
     reserved = torch.cuda.max_memory_reserved() / 2**30 if cuda else float("nan")
     gpu = torch.cuda.get_device_name() if device.type == "cuda" else "cpu"
     total = torch.cuda.get_device_properties(0).total_memory / 2**30 if device.type == "cuda" else float("nan")
-    result = {"gpu": gpu, "gpu_memory_gib": round(total, 1), "peak_memory_gib": round(peak, 1),
+    result = {"precision": args.precision, "gpu": gpu, "gpu_memory_gib": round(total, 1), "peak_memory_gib": round(peak, 1),
               "peak_reserved_gib": round(reserved, 1),
               "probe_steps": len(times), "seconds_per_step": round(step_s, 4), "steps": steps,
               "seconds_per_validation": round(eval_s, 1), "evaluations": evals, "projected_hours": round(total_h, 2)}
-    (args.out / "probe.json").write_text(json.dumps(result, indent=2) + "\n")
+    (args.out / f"probe-{args.precision}.json").write_text(json.dumps(result, indent=2) + "\n")
     print("PROBE", json.dumps(result))
 
 
