@@ -78,6 +78,10 @@ def test_branch_dependencies_loops_pointers():
     loop = "Each time the loop at line {} is entered, at most how many iterations can it run?"
     assert why("loop_bound", loop.format(15), answer=10)[1] == "constant_loop"
     assert why("loop_bound", loop.format(18), answer=2**31 - 1)[1] == "no_bound"
+    for bound in (2147483646, 2147483599, 1073741823, 715827882, 536870911, 46340):
+        assert why("loop_bound", loop.format(18), answer=bound)[1] == "type_bound"
+    for bound in (2000000, 1048576, 1000001, 46000, 100):
+        assert why("loop_bound", loop.format(18), answer=bound)[1] is None
     assert why("loop_bound", loop.format(18), answer=99)[0]
     access = "At line {}, which variables can the access `{}` read or write?"
     assert why("pointer_targets", access.format(16, "a[i]"))[1] == "names_its_array"

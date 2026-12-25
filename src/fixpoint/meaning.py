@@ -39,6 +39,17 @@ LEAVE = r"\b(?:return|goto|exit|_Exit|abort|longjmp|assert)\b|\bwhile\s*\(\s*(?:
 EXIT = {False: re.compile(LEAVE), True: re.compile(LEAVE + r"|\b(?:break|continue)\b")}
 LITERAL = r"[-+]?\s*(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|''|\"\")[uUlLfF]*"
 UNBOUNDED = 2**31 - 1  # the Loop plugin's estimate when only the counter's type bounds the loop
+
+
+def type_bound(answer: int) -> bool:
+    """Whether a Loop plugin bound comes from an int's range rather than from the program.
+
+    When the loop's limit is an input Eva knows nothing about (a `scanf`ed `n`), the bound is the int range divided
+    by the step, less the start: 2147483646 for `for (i = 1; i < n; i++)`, 1073741823 for a step of 2, 46340 for
+    `i * i <= n`. Such a bound says nothing about the program. Matched within 0.1% below INT_MAX / k for a step k of
+    at most 16, and within 10 below the integer square root of INT_MAX, 46340."""
+    return (any(UNBOUNDED / k * 0.999 <= answer <= UNBOUNDED / k for k in range(1, 17))
+            or 46330 <= answer <= 46341)
 QUESTIONS = {
     "value_range": re.compile(r"Just before line (\d+) executes, which values can `(.+?)` hold\?"),
     "branch": re.compile(r"At line (\d+), can the condition `(.+)` be true\? Can it be false\?"),
@@ -450,6 +461,8 @@ def reason(row: dict) -> tuple[str, tuple | None] | tuple[None, str]:
     if family == "loop_bound":
         if row["answer"] >= UNBOUNDED:
             return None, "no_bound"  # nothing but the counter's type bounds the loop: the question has no answer
+        if type_bound(row["answer"]):
+            return None, "type_bound"  # the bound is the int range over the step: an input Eva knows nothing about
         if constant_for(code.text[line], code.constants):
             return None, "constant_loop"
         return f"the loop at line {line} has no constant bound in its header: needs how its condition evolves", None
