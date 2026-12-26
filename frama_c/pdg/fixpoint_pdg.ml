@@ -74,13 +74,21 @@ let program_reads stmt =
       | vi -> not (Cil.is_in_libc vi.vattr)
       | exception Base.Not_a_C_variable -> true) read
 
+(* The function and arguments of a call statement: a call, or a declaration initialised by one
+   (`int r = f(h);`, which CIL keeps as a Local_init). *)
+let call stmt =
+  match stmt.skind with
+  | Instr (Call (_, f, args, _)) -> Some (f, args)
+  | Instr (Local_init (_, ConsInit (f, args, Plain_func), _)) -> Some (Var f, args)
+  | _ -> None
+
 (* What [stmt] may read before writing it, for the implicit zeros: [program_reads], except at a call to a defined
    function. Inout's inputs of a call cover all the callee reads, also what it wrote first (`p[3] = n; g = p[3];`
    reads no zero of the caller's array); the callee's operational inputs do not. Its formals and locals are left
    out: a recursive call's frame has the caller's variables. *)
 let zero_reads stmt =
-  match stmt.skind with
-  | Instr (Call (_, f, args, _)) ->
+  match call stmt with
+  | Some (f, args) ->
     let zone = Eva.Results.(before stmt |> lval_deps (f, NoOffset)) in
     let zone = List.fold_left (fun z e -> Locations.Zone.join z (Inout.expr_inputs stmt e)) zone args in
     (match Eva.Results.(before stmt |> eval_callee f) with
@@ -90,7 +98,7 @@ let zero_reads stmt =
                                   (Eva.Logic_inout.accept_base ~formals:false ~locals:false kf)
                                   io.Inout_type.over_inputs)) zone kfs
      | Error _ -> Locations.Zone.top)
-  | _ -> program_reads stmt
+  | None -> program_reads stmt
 
 (* The locals of a function initialised with braces, by variable id, with their declaration. CIL keeps only the
    explicit initialisers; C sets the rest of the object to zero, and so does Eva. *)
@@ -131,9 +139,8 @@ let implicit_init_defs inits zone =
 (* strcat and strncat read the string already in their destination, which the \from clauses of Frama-C's libc
    specifications leave out, so the PDG misses it. The whole objects the destination may point into stand for it. *)
 let appended_to stmt =
-  match stmt.skind with
-  | Instr (Call (_, Var f, dest :: _, _))
-    when f.vname = "strcat" || f.vname = "strncat" ->
+  match call stmt with
+  | Some (Var f, dest :: _) when f.vname = "strcat" || f.vname = "strncat" ->
     let pointer = Eva.Results.(before stmt |> eval_exp dest |> as_cvalue) in
     (try Cvalue.V.fold_bases (fun base zone ->
          Locations.Zone.join zone (Locations.Zone.inject base Int_Intervals.top)) pointer Locations.Zone.bottom
@@ -154,7 +161,7 @@ let program_data inits pdg stmt data =
   in
   let reads = program_reads stmt in
   let defs, zeros = find reads in
-  let zeros = match stmt.skind with Instr (Call _) -> snd (find (zero_reads stmt)) | _ -> zeros in
+  let zeros = if call stmt = None then zeros else snd (find (zero_reads stmt)) in
   let appended, appended_zeros = find (appended_to stmt) in
   let missed = List.filter (fun s -> s.sid <> stmt.sid) (zeros @ appended @ appended_zeros) in
   let add found = List.sort_uniq (fun a b -> compare a.sid b.sid) (missed @ found) in

@@ -146,18 +146,24 @@ CALLS = """#include <stdio.h>
 int g;
 void fill(int *p, int n) { p[3] = n; g = p[3]; }
 int sum(int *p) { return p[5]; }
+int fill2(int *p, int n) { p[3] = n; return p[3]; }
 int main(void) {
   int n;
   if (scanf("%d", &n) != 1) return 1;
   int h[8] = {0};
   fill(h, n);
   int k[8] = {0};
-  return sum(k) + h[3] + g;
+  int r = sum(k);
+  int z[8] = {0};
+  int q = sum(z) + fill2(z, n);
+  return r + q + h[3] + g;
 }
 """
 
 
 def test_calls_read_zeros_only_through_the_callees_operational_inputs(tmp_path):
     deps = _deps(tmp_path, CALLS)
-    assert 8 not in deps[9]["data"]  # fill writes p[3] before it reads it
-    assert 10 in deps[11]["prog_data"] and 8 not in deps[11]["data"]  # sum reads k[5]; h[3] was written by fill
+    assert 9 not in deps[10]["data"]  # fill writes p[3] before it reads it
+    assert 11 in deps[12]["prog_data"] and 13 not in deps[12]["data"]  # a call in a declaration: sum reads k[5]
+    assert 9 not in deps[15]["data"]  # h[3] was written by fill
+    assert 13 in deps[14]["prog_data"]  # sum reads z[5]; fill2 writes z[3] first
