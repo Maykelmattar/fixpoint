@@ -82,10 +82,10 @@ let call stmt =
   | Instr (Local_init (_, ConsInit (f, args, Plain_func), _)) -> Some (Var f, args)
   | _ -> None
 
-(* What [stmt] may read before writing it, for the implicit zeros: [program_reads], except at a call to a defined
-   function. Inout's inputs of a call cover all the callee reads, also what it wrote first (`p[3] = n; g = p[3];`
-   reads no zero of the caller's array); the callee's operational inputs do not. Its formals and locals are left
-   out: a recursive call's frame has the caller's variables. *)
+(* What [stmt] may read before writing it, for the implicit zeros: [program_reads], except at a call (to a
+   defined or a libc function). Inout's inputs of a call cover all the callee reads, also what it wrote first
+   (`p[3] = n; g = p[3];` reads no zero of the caller's array); the callee's operational inputs do not. Its formals
+   and locals are left out: a recursive call's frame has the caller's variables. *)
 let zero_reads stmt =
   match call stmt with
   | Some (f, args) ->
