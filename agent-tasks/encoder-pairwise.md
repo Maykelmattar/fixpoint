@@ -53,3 +53,8 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   set's kept bounds came from an int's range (2147483646 for `i < n` with an unconstrained `n`), not from the
   program. The new `type_bound` rule in `fixpoint.meaning` drops them, leaving 18,319 bounds in 11,394 programs.
   The CodeNet question set is rebuilt before any use.
+- 2026-12-26: `local_safety` cost and coverage measured (`docs/decisions/2026-12-26-wp-probe.md`). On 60 CodeNet
+  programs, WP + RTE took a median of 78 s per program, about 300 times Eva's cost, so a corpus run would take
+  weeks. It labels about 6.2 checks per program; 2.3 of them are context-only, safe for Eva but not for every caller.
+  Recommendation: a 1,000-program sample (about 19 h at 2 jobs) if the family joins after E2. The frozen eval set's
+  `local_safety` answers were checked against a fresh WP run on `2048`: all 44 match.
