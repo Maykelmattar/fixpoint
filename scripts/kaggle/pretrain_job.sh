@@ -64,7 +64,8 @@ case $ARM in
   mlm) weights=(--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0
                 --reach_weight 0 --branch_weight 0 --rte_weight 0) ;;
   # E2 Amendment 4: MLM and PDBERT's dependence objectives at PDBERT's weights, every fact head at 0
-  pdbert) weights=(--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0
+  pdbert) [[ ${INIT:-unixcoder} == unixcoder ]] || { echo "ARM=pdbert starts from unixcoder only (E2 Amendment 4)" >&2; exit 2; }
+          weights=(--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0
                    --reach_weight 0 --branch_weight 0 --rte_weight 0 --ctrl_dep_weight 5 --data_dep_weight 20) ;;
   *) echo "ARM: fixpoint, mlm or pdbert" >&2; exit 2 ;;
 esac

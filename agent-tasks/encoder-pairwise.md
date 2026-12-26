@@ -78,3 +78,4 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   decides "beyond dependencies" on the four decision tasks. It runs if at least half of the training programs keep a
   control and a data pair after truncation (`scripts/p3/pair_coverage.py`; 85% on the 200-program probe). Launcher:
   `ARM=pdbert` in `pretrain_job.sh`, the `fixpoint-p3-encoder-deps` data set, `select_lr.py pdbert`.
+  Registered now, before any E2 result; it runs with the second version, as the 2026-12-24 decision schedules.

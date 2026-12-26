@@ -30,7 +30,7 @@ def load_pretrain():
 
 
 def coverage(path: Path, pretrain, tokenizer, max_length: int, batch: int = 256) -> dict:
-    args = types.SimpleNamespace(max_input_value_length=16, max_seq_length=max_length)
+    args = types.SimpleNamespace(max_input_value_length=64, max_seq_length=max_length)  # TRACED's default prefix
     counts = Counter()
     rows = []
 
