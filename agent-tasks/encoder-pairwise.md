@@ -73,3 +73,10 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   the model, and the same stream then shuffles the data and draws the masks, so building the heads from it would
   have given the PDBERT-style arm other batches and masks than `fixpoint` and `mlm`. They are now built from a copy
   of it and skipped by the weight initializer; a CPU test checks the stream is the same with and without them.
+- 2026-12-26: the PDBERT-style arm registered (E2 Amendment 4, PR pdbert-arm): MLM with control 5 and data 20 as in
+  PDBERT, the same init, data order, masks, budget, layout and selection as E2's arms; `fixpoint` against `pdbert`
+  decides "beyond dependencies" on the four decision tasks. It runs if at least half of the training programs keep a
+  control and a data pair after truncation (`scripts/p3/pair_coverage.py`; 85% on the 200-program probe). Launcher:
+  `ARM=pdbert` in `pretrain_job.sh`, the `fixpoint-p3-encoder-deps` data set, `select_lr.py pdbert`.
+  Registered before any fine-tuning result of `fixpoint`, `mlm` or `pdbert`; it runs with the second version, after
+  E2's results, as the 2026-12-24 decision schedules, and is reported then.

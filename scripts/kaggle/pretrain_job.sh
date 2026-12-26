@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs on a Kaggle GPU session (GPU T4 x2): continued pretraining of one encoder arm with scripts/p3/pretrain.py.
-#   REV=<commit> ARM=fixpoint|mlm LR=2e-5|5e-5 DATA=/kaggle/input/<dataset> [INIT=unixcoder|traced] bash pretrain_job.sh
+#   REV=<commit> ARM=fixpoint|mlm|pdbert LR=2e-5|5e-5 DATA=/kaggle/input/<dataset> [INIT=unixcoder|traced] bash pretrain_job.sh
 # GPUS=1 runs on one GPU (notebooks/colab_pretrain.ipynb, a Colab A100; E2 Amendment 2): 4 per device x 1 x 256,
 # the same effective batch. OUT_ROOT replaces /kaggle/working.
 # INIT=traced starts from TRACED's released checkpoint traced_2e-5 (E25) instead of unixcoder-base-nine (E2).
@@ -63,7 +63,11 @@ case $ARM in
   fixpoint) weights=() ;;
   mlm) weights=(--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0
                 --reach_weight 0 --branch_weight 0 --rte_weight 0) ;;
-  *) echo "ARM: fixpoint or mlm" >&2; exit 2 ;;
+  # E2 Amendment 4: MLM and PDBERT's dependence objectives at PDBERT's weights, every fact head at 0
+  pdbert) [[ ${INIT:-unixcoder} == unixcoder ]] || { echo "ARM=pdbert starts from unixcoder only (E2 Amendment 4)" >&2; exit 2; }
+          weights=(--var_type_weight 0 --value_type_weight 0 --abs_value_weight 0
+                   --reach_weight 0 --branch_weight 0 --rte_weight 0 --ctrl_dep_weight 5 --data_dep_weight 20) ;;
+  *) echo "ARM: fixpoint, mlm or pdbert" >&2; exit 2 ;;
 esac
 [[ $LR == 2e-5 || $LR == 5e-5 ]] || { echo "LR: 2e-5 or 5e-5 (K5 grid)" >&2; exit 2; }
 root_out=${OUT_ROOT:-/kaggle/working}
@@ -93,6 +97,11 @@ with open(f"{sys.argv[1]}/train.json", "w") as tr, open(f"{sys.argv[1]}/valid.js
                "var_type_seq": seq(["basic_type", "pointer"]), "value_type_seq": seq(["int", "double"]),
                "abstract_value_seq": seq(["POSITIVE", "ZERO"]), "reach_seq": seq(["REACHABLE", "UNREACHABLE"]),
                "branch_seq": seq(["BOTH", "ONLY_TRUE"]), "rte_seq": seq(["PROVED", "MAY_FAIL"])}
+        if os.environ.get("ARM") == "pdbert":  # one statement per 6 words; each depends on the one before
+            lines = range(1, (n + 5) // 6 + 1)
+            row.update(line_seq=" ".join(str(k // 6 + 1) for k in range(n)), dep_lines=" ".join(map(str, lines)),
+                       ctrl_pairs=" ".join(f"{a}:1" for a in lines if a > 1),
+                       data_pairs=" ".join(f"{a}:{a - 1}" for a in lines if a > 1))
         (va if i < 64 else tr).write(json.dumps(row) + "\n")
 PY
   (while sleep 2; do nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits; done) > /tmp/gpu_mem.txt &

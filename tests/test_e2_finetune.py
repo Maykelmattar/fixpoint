@@ -91,6 +91,8 @@ def test_select_lr_uses_each_arms_own_objective(tmp_path):
     write_run(tmp_path / "t2", total=2.0, mlm=1.0)
     write_run(tmp_path / "t5", total=2.0, mlm=1.0)
     assert select_lr.select("fixpoint", {"2e-5": tmp_path / "t2", "5e-5": tmp_path / "t5"})["lr"] == "2e-5"  # tie
+    pdbert = select_lr.select("pdbert", {"2e-5": tmp_path / "f2", "5e-5": tmp_path / "f5"})
+    assert pdbert["lr"] == "5e-5" and pdbert["objective"] == "total"  # MLM and the weighted dependence losses
 
 
 @pytest.mark.parametrize("kwargs, message", [({"steps": 4}, "Total optimization steps"),
