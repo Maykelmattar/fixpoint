@@ -60,8 +60,14 @@ def test_model_path_needs_a_selected_rate_and_one_checkpoint(tmp_path):
 def test_e2_config_refuses_to_run_before_selection():
     config = yaml.safe_load((ROOT / "configs/e2_finetune.yaml").read_text())
     for arm in ("fixpoint", "mlm"):
-        with pytest.raises(SystemExit, match="no learning rate"):
-            m1.model_path(config, arm)
+        rate = config["lr"][arm]
+        if rate is None:  # not selected yet
+            with pytest.raises(SystemExit, match="no learning rate"):
+                m1.model_path(config, arm)
+        else:  # a selected rate is one of K5's grid, and the run looks for that rate's checkpoint only
+            assert rate in ("2e-5", "5e-5")
+            with pytest.raises(SystemExit, match=f"{arm}-lr{rate}"):
+                m1.model_path(config, arm)
 
 
 def write_run(path: Path, total: float, mlm: float, steps: int = 1190, saved: bool = True, done: bool = True):
