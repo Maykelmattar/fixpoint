@@ -48,5 +48,6 @@ dependencies" until it has run.
 - Register the second version and the PDBERT-style arm before their runs, with E2's budget and layout. The second
   version is compared against E2's `fixpoint` arm.
 
-**Update (2026-12-26).** The PDBERT-style arm is registered now, before any E2 result, as E2 Amendment 4. Its runs keep
-the schedule above: with the second version, after E2's results.
+**Update (2026-12-26).** The PDBERT-style arm is registered now, as E2 Amendment 4, before any fine-tuning result of
+`fixpoint`, `mlm` or `pdbert`. Its runs keep the schedule above: with the second version, after E2's results. Its
+comparisons are reported then, not in E2's report.
