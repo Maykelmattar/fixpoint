@@ -165,20 +165,24 @@ def test_datasets_map_keeps_the_pair_lists(pairs_on):
     assert int(batch["ctrl_labels"][0].sum()) == 0 and batch["ctrl_labels"][1].nonzero().tolist() == [[2, 1]]
 
 
-def test_pair_heads_leave_the_random_stream_alone(tmp_path, monkeypatch):
+@pytest.mark.parametrize("checkpoint", ["backbone", "model"])
+def test_pair_heads_leave_the_random_stream_alone(tmp_path, monkeypatch, checkpoint):
     # TRACED seeds before building the model and then shuffles and masks from the same stream: the pair heads must
-    # not move it, or the PDBERT-style arm would see other batches and masks than the other arms
-    tiny_model().save_pretrained(tmp_path)
-    after = {}
+    # not move it, or the PDBERT-style arm would see other batches and masks than the other arms. "backbone" is a
+    # checkpoint without heads, as unixcoder-base-nine (every head initialized as a missing key).
+    model = tiny_model()
+    (model.roberta if checkpoint == "backbone" else model).save_pretrained(tmp_path)
+    after, built = {}, {}
     for arm, weights in (("off", {}), ("on", {"ctrl": 1.0, "data": 1.0})):
         monkeypatch.setitem(pretrain.SETTINGS, "pair_weights", weights)
         torch.manual_seed(42)
-        model = pretrain.FixpointModel.from_pretrained(tmp_path, num_abs_value=len(pretrain.ABS_VALUE))
+        built[arm] = pretrain.FixpointModel.from_pretrained(tmp_path, num_abs_value=len(pretrain.ABS_VALUE))
         after[arm] = torch.get_rng_state()
         torch.manual_seed(42)
-        fresh = pretrain.FixpointModel(model.config, num_abs_value=len(pretrain.ABS_VALUE))
+        built[arm + "-fresh"] = pretrain.FixpointModel(model.config, num_abs_value=len(pretrain.ABS_VALUE))
         after[arm + "-fresh"] = torch.get_rng_state()
     assert torch.equal(after["off"], after["on"]) and torch.equal(after["off-fresh"], after["on-fresh"])
-    # each head gets its own initialization
-    for built in (model, fresh):
-        assert not torch.equal(built.pair_cls["ctrl"].mlp.weight, built.pair_cls["data"].mlp.weight)
+    for kind in ("", "-fresh"):  # every other weight is the same; each head gets its own initialization
+        off, on = dict(built["off" + kind].named_parameters()), dict(built["on" + kind].named_parameters())
+        assert all(torch.equal(value, on[name]) for name, value in off.items())
+        assert not torch.equal(on["pair_cls.ctrl.mlp.weight"], on["pair_cls.data.mlp.weight"])

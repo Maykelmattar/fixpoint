@@ -74,7 +74,7 @@ def head_loss(logits, labels, weight=None):
 
 class PairHead(nn.Module):
     """PDBERT's pair scorer: P(i depends on j) = sigmoid(h_i^T W h_j + b), with h = ReLU(MLP(mean of the line's
-    token states))."""
+    token states)). Its weights keep PyTorch's default initialization (FixpointModel._init_weights skips them)."""
 
     def __init__(self, hidden_size):
         super().__init__()
@@ -113,8 +113,10 @@ class FixpointModel(TracedModel):
                                        for name, classes in LINE_HEADS.items()})
         if SETTINGS["pair_weights"]:
             # TRACED seeds before building the model, and the same random stream then shuffles the data and draws
-            # the masks. The pair heads draw from a copy of it, so every arm sees the same batches and masks.
+            # the masks. The pair heads draw from a forked stream with its own seed, so every arm sees the same
+            # batches and masks, and the heads' weights share no draws with them.
             with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(torch.initial_seed() + 1)
                 self.pair_cls = nn.ModuleDict({kind: PairHead(config.hidden_size)
                                                for kind in SETTINGS["pair_weights"]})
             for module in self.pair_cls.modules():
