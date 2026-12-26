@@ -7,6 +7,7 @@ Run in the `traced` env (Python 3.8, TRACED's pinned packages), with TRACED's ar
         --train_file data/p3/encoder/train.json --validation_file data/p3/encoder/valid.json \\
         --output_dir runs/p3/fixpoint-unixcoder --num_train_epochs 10 ... \\
         [--reach_weight 1 --branch_weight 1 --rte_weight 1 --line_class_weights inverse_sqrt]
+        [--ctrl_dep_weight 0 --data_dep_weight 0]
 
 This imports TRACED's `run_pretrain_traced` and runs its `main()` unchanged: the same arguments, optimizer,
 schedule, accumulation, packing, evaluation and saving. The only things replaced are the ones that carry the
@@ -18,6 +19,14 @@ signal:
 
 The first five outputs of the model are what TRACED's loop reads: the loss (now including the three heads), then
 the MLM, var type, value type and abstract value losses.
+
+Pairwise dependence objectives, as PDBERT's (ICSE 2024), are off unless --ctrl_dep_weight or --data_dep_weight is
+positive; their heads are only built then, so the other arms' model and random draws are unchanged. They predict, for
+each ordered pair of statement lines of a program (encoder_data.py's dep_lines), whether the first is control or data
+dependent on the second. As in PDBERT, a line is the mean of its tokens' states, a one-layer MLP with ReLU follows,
+and a bilinear form scores the pair; the loss is binary cross-entropy averaged over the pairs of distinct lines
+present after truncation, without class weights. PDBERT predicts data dependence between tokens; here both kinds are
+between lines, the granularity of the labels (docs/decisions/2026-12-19-k1-pdbert-arm.md).
 """
 
 import argparse
@@ -46,7 +55,9 @@ LINE_HEADS = {
     "branch": {"BOTH": 0, "ONLY_TRUE": 1, "ONLY_FALSE": 2, "NEITHER": 3},
     "rte": {"PROVED": 0, "MAY_FAIL": 1},
 }
-SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}, "pack": False, "accumulation": 1}
+PAIR_KINDS = ("ctrl", "data")
+SETTINGS = {"weights": {name: 1.0 for name in LINE_HEADS}, "class_weights": {}, "pack": False, "accumulation": 1,
+            "pair_weights": {}}
 
 
 def head_loss(logits, labels, weight=None):
@@ -59,16 +70,51 @@ def head_loss(logits, labels, weight=None):
     return fct(logits.view(-1, logits.size(-1)), labels.view(-1))
 
 
+class PairHead(nn.Module):
+    """PDBERT's pair scorer: P(i depends on j) = sigmoid(h_i^T W h_j + b), with h = ReLU(MLP(mean of the line's
+    token states))."""
+
+    def __init__(self, hidden_size):
+        super().__init__()
+        self.mlp = nn.Linear(hidden_size, hidden_size)
+        self.bilinear = nn.Bilinear(hidden_size, hidden_size, 1)
+
+    def forward(self, lines):
+        h = torch.relu(self.mlp(lines))
+        return torch.einsum("bih,hk,bjk->bij", h, self.bilinear.weight[0], h) + self.bilinear.bias[0]
+
+
+def pool_lines(hidden, node_ids):
+    """The mean state of each statement line: node_ids gives each token's line index, -1 for none. Returns the
+    line vectors (batch, lines, hidden) and which lines are present."""
+    n = max(int(node_ids.max()) + 1, 1)
+    member = (node_ids.unsqueeze(-1) == torch.arange(n, device=node_ids.device)).to(hidden.dtype)
+    counts = member.sum(1)
+    return member.transpose(1, 2) @ hidden / counts.clamp(min=1).unsqueeze(-1), counts > 0
+
+
+def pair_loss(logits, labels, present):
+    """Binary cross-entropy over the ordered pairs of distinct present lines; zero with a gradient path when there
+    are none."""
+    eye = torch.eye(logits.size(1), dtype=torch.bool, device=logits.device)
+    valid = present.unsqueeze(2) & present.unsqueeze(1) & ~eye
+    if not bool(valid.any()):
+        return logits.sum() * 0.0
+    return nn.functional.binary_cross_entropy_with_logits(logits[valid], labels[valid].to(logits.dtype))
+
+
 class FixpointModel(TracedModel):
     def __init__(self, config, **kwargs):
         super().__init__(config, **kwargs)
         self.line_cls = nn.ModuleDict({name: nn.Linear(config.hidden_size, len(classes))
                                        for name, classes in LINE_HEADS.items()})
+        if SETTINGS["pair_weights"]:
+            self.pair_cls = nn.ModuleDict({kind: PairHead(config.hidden_size) for kind in SETTINGS["pair_weights"]})
         self.post_init()
 
     def forward(self, input_ids=None, attention_mask=None, mlm_labels=None, var_type_labels=None,
                 value_type_labels=None, abs_value_labels=None, reach_labels=None, branch_labels=None,
-                rte_labels=None, **kwargs):
+                rte_labels=None, node_ids=None, ctrl_labels=None, data_labels=None, **kwargs):
         hidden = self.roberta(input_ids, attention_mask=attention_mask)[0]
         lm_scores = self.lm_head(hidden)
         hidden = self.dropout(hidden)
@@ -86,8 +132,15 @@ class FixpointModel(TracedModel):
         loss = (self.w_mlm * mlm + self.w_var_type * losses["var_type"] + self.w_value_type * losses["value_type"]
                 + self.w_abs_value * losses["abs_value"]
                 + sum(SETTINGS["weights"][name] * losses[name] for name in LINE_HEADS))
+        pair_losses = ()
+        if SETTINGS["pair_weights"]:
+            lines, present = pool_lines(hidden, node_ids)
+            labels = {"ctrl": ctrl_labels, "data": data_labels}
+            pair_losses = tuple(pair_loss(head(lines), labels[kind], present) for kind, head in self.pair_cls.items())
+            loss = loss + sum(SETTINGS["pair_weights"][kind] * value
+                              for kind, value in zip(self.pair_cls, pair_losses))
         return (loss, mlm, losses["var_type"], losses["value_type"], losses["abs_value"],
-                losses["reach"], losses["branch"], losses["rte"], lm_scores) + tuple(logits.values())
+                losses["reach"], losses["branch"], losses["rte"], lm_scores) + tuple(logits.values()) + pair_losses
 
 
 KEYS = {"var_type_seq": VAR_TYPE, "value_type_seq": VALUE_TYPE, "abstract_value_seq": ABS_VALUE,
@@ -125,11 +178,17 @@ def process(args, tokenizer, examples):
         samples.append({"input_ids": entries["input_ids"][n] + tokenized["input_ids"][n],
                         "attention_mask": entries["attention_mask"][n] + tokenized["attention_mask"][n],
                         **{FEATURES[k]: pad + labels[k] for k in KEYS}})
+        if SETTINGS["pair_weights"]:
+            samples[-1].update(pair_features(examples, i, tokenizer, tokenized["input_ids"][n], special,
+                                             len(entries["input_ids"][n]), args.max_seq_length))
     names = ["input_ids", "attention_mask"] + list(FEATURES.values())
     features = {name: [] for name in names}
     buffer = {name: [] for name in names}
     if not SETTINGS["pack"]:
-        return {name: [sample[name][:args.max_seq_length] for sample in samples] for name in names}
+        if SETTINGS["pair_weights"]:
+            names += ["node_ids", "ctrl_pairs", "data_pairs"]
+        return {name: [sample[name] if name.endswith("_pairs") else sample[name][:args.max_seq_length]
+                       for sample in samples] for name in names}
     for sample in samples:  # as TRACED: concatenate, and cut a block when the next sample would overflow it
         if buffer["input_ids"] and len(buffer["input_ids"]) + len(sample["input_ids"]) > args.max_seq_length:
             for name in names:
@@ -141,6 +200,32 @@ def process(args, tokenizer, examples):
         for name in names:
             features[name].append(buffer[name][:args.max_seq_length])
     return features
+
+
+def pair_features(examples, i, tokenizer, input_ids, special, offset, max_length):
+    """Example i's dependence features, aligned with its tokens as process() aligns the labels: node_ids gives each
+    token's statement line, numbered 0, 1, ... in order among the lines with a token left after truncation at
+    max_length, -1 for other tokens (special tokens, entry variables, lines without a statement). ctrl_pairs and
+    data_pairs hold their pairs (i depends on j) between those lines, flattened after a count: [n, i0, j0, ...],
+    never empty, so that datasets always infers a list of ints."""
+    lines = examples["line_seq"][i].split()
+    statements = set(examples["dep_lines"][i].split())
+    per_token, word = [-1] * offset, 0
+    for token_id in input_ids:
+        if token_id in special:
+            per_token.append(-1)
+            continue
+        if tokenizer._convert_id_to_token(token_id).startswith("Ġ"):
+            word += 1
+        per_token.append(int(lines[word]) if lines[word] in statements else -1)
+    per_token = per_token[:max_length]
+    number = {line: k for k, line in enumerate(sorted(set(per_token) - {-1}))}
+    out = {"node_ids": [number.get(line, -1) for line in per_token]}
+    for kind in PAIR_KINDS:
+        pairs = [tuple(int(x) for x in p.split(":")) for p in examples[f"{kind}_pairs"][i].split()]
+        kept = [(number[a], number[b]) for a, b in pairs if a != b and a in number and b in number]
+        out[f"{kind}_pairs"] = [len(kept)] + [x for pair in kept for x in pair]
+    return out
 
 
 class Collator(DataCollatorForTraced):
@@ -159,6 +244,16 @@ class Collator(DataCollatorForTraced):
                  "abs_value_labels": pad("abstract_value_labels", -100)}
         for name in ("var_type_labels", "value_type_labels", "reach_labels", "branch_labels", "rte_labels"):
             batch[name] = pad(name, -100)
+        if "node_ids" in examples[0]:
+            batch["node_ids"] = pad("node_ids", -1)
+            n = max(int(batch["node_ids"].max()) + 1, 1)  # as pool_lines
+            for kind in PAIR_KINDS:
+                labels = torch.zeros(len(examples), n, n, dtype=torch.uint8)
+                for b, e in enumerate(examples):
+                    flat = list(e[f"{kind}_pairs"])
+                    for k in range(flat[0]):
+                        labels[b, flat[1 + 2 * k], flat[2 + 2 * k]] = 1
+                batch[f"{kind}_labels"] = labels
         batch["input_ids"], batch["mlm_labels"] = self.torch_mask_tokens(batch["input_ids"])
         return batch
 
@@ -257,10 +352,16 @@ def main() -> None:
     # (99.9% REACHABLE, 99% BOTH), so their classes are weighted by 1/sqrt(frequency); TRACED's heads stay unweighted.
     own.add_argument("--line_class_weights", choices=["none", "inverse_sqrt"], default="inverse_sqrt")
     own.add_argument("--pack", action="store_true", help="TRACED's packing; K5 fixes unpacked examples")
+    for kind in PAIR_KINDS:  # off by default: the heads are built only for a positive weight
+        own.add_argument(f"--{kind}_dep_weight", type=float, default=0.0)
     mine, rest = own.parse_known_args()
     sys.argv = [sys.argv[0]] + rest
     SETTINGS["weights"] = {name: getattr(mine, f"{name}_weight") for name in LINE_HEADS}
     SETTINGS["pack"] = mine.pack
+    SETTINGS["pair_weights"] = {kind: getattr(mine, f"{kind}_dep_weight") for kind in PAIR_KINDS
+                                if getattr(mine, f"{kind}_dep_weight") > 0}
+    if SETTINGS["pair_weights"] and mine.pack:
+        sys.exit("the pairwise objectives need one program per sequence: drop --pack")
     train_file = option(rest, "--train_file")
     SETTINGS["accumulation"] = int(option(rest, "--gradient_accumulation_steps") or 1)
     if train_file:

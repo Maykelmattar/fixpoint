@@ -2,7 +2,7 @@
 """Fixpoint-UniXcoder pretraining data, in the format of TRACED's run_pretrain_traced.py, from Phase 2 facts.
 
     scripts/p3/encoder_data.py --programs data/p2/tasks/programs.jsonl --facts-root data/p2/codenet/facts \\
-        [--mopsa-root data/p2/codenet/mopsa] --out data/p3/encoder --jobs 12
+        [--mopsa-root data/p2/codenet/mopsa] [--pdg-root data/p3/pdg] --out data/p3/encoder --jobs 12
 
 Writes train.json and valid.json, one JSON object per line: TRACED's script needs the .json extension.
 
@@ -20,6 +20,14 @@ Three more sequences hold facts no single execution gives:
 
 They label the first token of the line, skipping a leading `}`. `entry_variables` is empty: static facts hold for
 every input. Programs are split by problem, with 95 held out as in TRACED.
+
+With --pdg-root (the dependence plugin's output, frama_c/pdg, one <problem>/<submission>.jsonl per program), four
+more fields hold statement-level dependencies for the pairwise objectives (scripts/p3/pretrain.py):
+- line_seq: the source line of each word;
+- dep_lines: the statement lines, the lines of the program's own file with a statement in Frama-C's PDG;
+- ctrl_pairs and data_pairs: `line:depends_on` pairs between distinct statement lines, from the plugin's `ctrl` and
+  `prog_data` (data dependence through the program's own memory, not through libc's state).
+A program without a dependence file gets empty dep_lines and pairs.
 
 Only facts with a reason to be asked get a label, under the rules of `fixpoint.meaning` that select the Phase 2
 questions (value ranges, reachability, branches, runtime errors). The others get `##`: for example the counter of a
@@ -157,8 +165,19 @@ def reasoned(facts: list[dict], entry: str, max_lines: int) -> list[dict]:
     return kept
 
 
-def example(facts: list[dict], entry: str = "main", max_lines: int = 500) -> dict | None:
-    """One program's words and labels; `facts` include MOPSA's checks, which tasks.candidates reads."""
+def dependence_fields(rows: list[dict], source_name: str) -> dict:
+    """The statement lines and their ctrl and data (`prog_data`) pairs, from the dependence plugin's rows."""
+    own = [r for r in rows if r.get("fact") == "dependence" and Path(r["file"]).name == source_name]
+    lines = {r["line"] for r in own}
+    pairs = {kind: sorted({(r["line"], dep) for r in own for _, dep in r[field] if dep != r["line"] and dep in lines})
+             for kind, field in (("ctrl", "ctrl"), ("data", "prog_data"))}
+    return {"dep_lines": " ".join(map(str, sorted(lines))),
+            **{f"{kind}_pairs": " ".join(f"{a}:{b}" for a, b in p) for kind, p in pairs.items()}}
+
+
+def example(facts: list[dict], entry: str = "main", max_lines: int = 500, deps: list[dict] | None = None) -> dict | None:
+    """One program's words and labels; `facts` include MOPSA's checks, which tasks.candidates reads. With `deps`,
+    the dependence plugin's rows, also the dependence fields."""
     source_path = next((f["path"] for f in facts if f.get("path")), None)
     if source_path is None:
         return None
@@ -204,16 +223,24 @@ def example(facts: list[dict], entry: str = "main", max_lines: int = 500) -> dic
         for key, label in (("src_seq", text), ("var_type_seq", kind), ("value_type_seq", vtype),
                            ("abstract_value_seq", value), ("reach_seq", r), ("branch_seq", b), ("rte_seq", e)):
             seqs[key].append(label or "##")
-    return {"entry_variables": "", **{k: " ".join(v) for k, v in seqs.items()}}
+    item = {"entry_variables": "", **{k: " ".join(v) for k, v in seqs.items()}}
+    if deps is not None:
+        item["line_seq"] = " ".join(str(line) for _, line in toks)
+        item.update(dependence_fields(deps, Path(source_path).name))
+    return item
 
 
-def build(row: dict, facts_root: str, mopsa_root: str | None) -> dict | None:
+def build(row: dict, facts_root: str, mopsa_root: str | None, pdg_root: str | None = None) -> dict | None:
     folder = Path(facts_root) / row["problem_id"] / row["submission_id"]
     facts = [json.loads(x) for x in (folder / "facts.jsonl").read_text().splitlines()]
     entry = json.loads((folder / "summary.json").read_text()).get("main", "main")
     checks_file = Path(mopsa_root) / row["problem_id"] / row["submission_id"] / "checks.json" if mopsa_root else None
     checks = json.loads(checks_file.read_text()) if checks_file and checks_file.is_file() else []
-    item = example(facts + checks, entry)
+    deps = None
+    if pdg_root:
+        deps_file = Path(pdg_root) / row["problem_id"] / f"{row['submission_id']}.jsonl"
+        deps = [json.loads(x) for x in deps_file.read_text().splitlines()] if deps_file.is_file() else []
+    item = example(facts + checks, entry, deps=deps)
     return {"problem_id": row["problem_id"], "submission_id": row["submission_id"], **item} if item else None
 
 
@@ -222,6 +249,7 @@ def main() -> None:
     parser.add_argument("--programs", type=Path, required=True, help="programs.jsonl of build_tasks.py")
     parser.add_argument("--facts-root", type=Path, required=True)
     parser.add_argument("--mopsa-root", type=Path)
+    parser.add_argument("--pdg-root", type=Path, help="the dependence plugin's output, for the pairwise fields")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--held-out", type=int, default=95, help="validation problems (TRACED: 95)")
     parser.add_argument("--seed", type=int, default=0)
@@ -237,7 +265,9 @@ def main() -> None:
     with concurrent.futures.ProcessPoolExecutor(args.jobs) as pool, \
             (args.out / "train.json").open("w") as train, (args.out / "valid.json").open("w") as valid:
         mopsa_root = str(args.mopsa_root) if args.mopsa_root else None
-        for item in pool.map(build, rows, [str(args.facts_root)] * len(rows), [mopsa_root] * len(rows), chunksize=64):
+        pdg_root = str(args.pdg_root) if args.pdg_root else None
+        for item in pool.map(build, rows, [str(args.facts_root)] * len(rows), [mopsa_root] * len(rows),
+                             [pdg_root] * len(rows), chunksize=64):
             if item is None:
                 written["no_source"] += 1
                 continue
@@ -247,7 +277,12 @@ def main() -> None:
             for key in ("var_type_seq", "value_type_seq", "abstract_value_seq", "reach_seq", "branch_seq", "rte_seq"):
                 counts[key].update(label for label in item[key].split() if label != "##")
             counts["words"]["all"] += item["src_seq"].count(" ") + 1
-    card = {"programs": dict(written), "held_out_problems": sorted(held), "mopsa_root": mopsa_root,
+            if pdg_root:
+                counts["dependence"]["programs_without_lines"] += not item["dep_lines"]
+                counts["dependence"]["lines"] += len(item["dep_lines"].split())
+                for kind in ("ctrl", "data"):
+                    counts["dependence"][f"{kind}_pairs"] += len(item[f"{kind}_pairs"].split())
+    card = {"programs": dict(written), "held_out_problems": sorted(held), "mopsa_root": mopsa_root, "pdg_root": pdg_root,
             "labels": {k: dict(v.most_common()) for k, v in counts.items()}}
     (args.out / "card.json").write_text(json.dumps(card, indent=2) + "\n")
     print(json.dumps({k: v for k, v in card.items() if k != "held_out_problems"}, indent=2))
