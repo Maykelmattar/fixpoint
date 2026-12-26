@@ -59,3 +59,13 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   either from context dependence or from WP's weakness; 105 of those 156 checks are in `main`. Recommendation: a
   1,000-program sample (about 19 h at 2 jobs) if the family joins after E2. The frozen eval set's `local_safety`
   answers for `2048` were checked against a fresh WP run: all 44 match.
+- 2026-12-26: dependence problems 3 and 4 fixed (`docs/decisions/2026-12-24-pdg-probe.md`, PR 71). A read of a
+  brace-initialised local's implicit zeros now depends on its declaration, through a call too (the callee's
+  operational inputs), and `strcat`/`strncat` on the writes of their destination. Both only add pairs: +5 on the
+  200 sampled programs; +2.2% `prog_data` pairs on 150 programs using the brace idiom (34 of them change) and +6.4%
+  on the 8 calling `strcat`. No pair is lost. The remaining approximations come from Frama-C's libc specifications
+  (merged summaries, `scanf("%s")`, `realloc`).
+- 2026-12-26: pairwise head and collator added (PR 72): PDBERT's line pooling, ReLU MLP and bilinear scorer per kind
+  (`ctrl`, `data` from `prog_data`), BCE over the pairs of distinct lines, with `encoder_data.py --pdg-root` writing
+  the fields. Off by default; without the weights the model matches E2's exactly. CPU tests run in a Python 3.8
+  environment with TRACED's packages (`tests/test_p3_pretrain_pairs.py`).
