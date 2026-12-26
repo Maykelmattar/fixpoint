@@ -53,3 +53,26 @@ sees its unit price before any real run.
   - Price per run on the 40 GB card: about (4.59 h + about 0.4 h setup) x 9.59 units/h, so about 48 units. Seed
     123456's `unixcoder` and `traced` runs, about 96 units, fit the 2026-12-25 balance (189 before the probe).
     Of that seed's four runs, three fit the balance; the fourth waits for the 2027-01-04 grant.
+- 2026-12-26: seed 123456's `unixcoder` and `traced` runs are done. Both ran at 717422e in bf16, on the owner's Colab
+  A100. Their results (no weights) are in the private Kaggle datasets `fixpoint-primevul-unixcoder-seed123456` and
+  `fixpoint-primevul-traced-seed123456`.
+  - Both have all 25,911 test predictions, and both have the same 564 test pairs (`selected_pairs.json` is
+    byte-identical).
+
+  | Arm | F1 | VD-S | Acc | P-C | P-V | P-B | P-R |
+  |---|---|---|---|---|---|---|---|
+  | `unixcoder` | 19.70 | 90.22 | 96.85 | 1.24 (7 pairs) | 10.28 | 87.59 | 0.89 |
+  | `traced` | 19.11 | 90.50 | 96.90 | 1.77 (10 pairs) | 9.40 | 87.77 | 1.06 |
+  | UniXcoder, PrimeVul paper | 21.43 | | | 1.60 | | | |
+
+  - These results are exploratory, as `docs/decisions/2026-12-25-primevul-precision.md` (rule 7) requires: bf16
+    differs from the authors' precision.
+  - `unixcoder` is 1.7 F1 below the paper's figure, from a single seed. Its P-C is 7 pairs, against about 9 (1.60% of
+    564) in the paper.
+  - With one seed per arm the spread is unknown, so no comparison is drawn before seeds 42 and 43.
+  - Next:
+    - Seed 123456's `fixpoint` run, once `fixpoint-p3-fixpoint-5em5` finishes and `select_lr.py` picks `fixpoint`'s
+      rate. The rule is per arm (`docs/preregistration/E2.md`, selection rule), so it does not wait for `mlm`.
+    - `mlm`'s run, the seed's fourth, waits for both its rate (the `mlm` 5e-5 pretraining run, after Kaggle's
+      2027-01-02 reset) and the 2027-01-04 units grant.
+    - Seed 42 comes after the 2027-01-04 grant, and seed 43 after the grant after that.
