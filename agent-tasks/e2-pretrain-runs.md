@@ -26,9 +26,10 @@ Kaggle and Colab units go to other heavy training. Because E2 uses a single layo
   lengths ran at about 0.62 of the worst case there.
 - **Quota:** four runs at the worst case come to about 27 h of training. With per-session setup, each run's 12
   evaluations and the probe session, that is about 29 h of the 30 h weekly quota. Real lengths should leave more
-  margin; the probe gives the figure. Two run at once (Kaggle's limit).
+  margin; the probe gives the figure (it did not: see Progress). Two run at once (Kaggle's limit).
 - **Fine-tuning does not fit in the same week.** `MATRIX_CONFIG=configs/e2_finetune.yaml scripts/kaggle/plan.py`
-  plans 3 sessions, about 25 h, so it takes the following week's quota.
+  plans 3 sessions, about 25 h, so it takes the following week's quota. With the fourth pretraining run also in that
+  week (see Progress), about 34 h against 30 h, so part of fine-tuning slips to a later week.
 
 # Steps (run from the main checkout at origin/main)
 1. **Probe, 2 GPUs, real lengths.** It checks the schedule fix on 2 GPUs and measures the step time.
@@ -75,4 +76,6 @@ Kaggle and Colab units go to other heavy training. Because E2 uses a single layo
   - **Quota.** About 9.2 h per run with setup and evaluations, so 4 runs come to about 37 h, more than the 30 h
     weekly quota. Three runs fit this week: the first pair, then one run of the second pair. The fourth waits for
     the next weekly reset (2027-01-02).
+  - **Second pair:** only `fixpoint` at 5e-5 is pushed this week, once the first pair finishes. `mlm` at 5e-5 is not
+    pushed before the 2027-01-02 reset: a run cut by the quota has no resume.
   - **First pair pushed:** `fixpoint-p3-fixpoint-2em5` and `fixpoint-p3-mlm-2em5`, rev 95242d4.
