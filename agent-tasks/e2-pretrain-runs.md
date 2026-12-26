@@ -95,3 +95,10 @@ Kaggle and Colab units go to other heavy training. Because E2 uses a single layo
     (Kaggle allows two sessions at once). That changes the timing, not the quota.
     - It was pushed from rev 96401c0. The only changes since 95242d4 are these task notes and a review record, so the code is the same.
     - It needs about 9.6 h, leaving about 1 h of margin.
+- 2026-12-26: **third run done, passes** (`fixpoint-p3-fixpoint-5em5`, rev 96401c0): status 0, 1190/1190, `pytorch_model.bin`
+  present, 12 evaluations. Training 9:13:06 (27.9 s/step); session 33,566 s (9.3 h). eval_loss first, best, last:
+  1.731, 0.891 (11), 0.904; its MLM part ends at 0.225.
+  - **`fixpoint`'s rate: 5e-5** (`select_lr.py fixpoint`: final total eval_loss 0.904 at 5e-5 against 1.150 at 2e-5).
+    Checkpoint sha256 `f5b273030632d0dc31cbf1387d01be756d433feeee2c4285a0e8e6a7d11ae226`. Set in
+    `configs/e2_finetune.yaml`; `mlm`'s rate waits for `mlm` at 5e-5 after the 2027-01-02 reset.
+  - **Quota.** This week has used about 28.6 h of 30 h.
