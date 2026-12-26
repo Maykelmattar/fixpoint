@@ -65,8 +65,14 @@ sees its unit price before any real run.
   | `traced` | 19.11 | 90.50 | 96.90 | 1.77 (10 pairs) | 9.40 | 87.77 | 1.06 |
   | UniXcoder, PrimeVul paper | 21.43 | | | 1.60 | | | |
 
-  - `unixcoder` is 1.7 F1 below the paper's figure, from a single seed. P-C is close to the paper's.
-  - The two arms differ by less than one seed's spread can be expected to be. No comparison is drawn before seeds 42
-    and 43.
-  - Next: seed 123456's `fixpoint` and `mlm` runs, after the learning-rate selection (the second 5e-5 pretraining
-    run waits for Kaggle's 2027-01-02 reset). Seeds 42 and 43 come after the next units grant.
+  - These results are exploratory, as `docs/decisions/2026-12-25-primevul-precision.md` (rule 7) requires: bf16
+    differs from the authors' precision.
+  - `unixcoder` is 1.7 F1 below the paper's figure, from a single seed. Its P-C is 7 pairs, against about 9 (1.60% of
+    564) in the paper.
+  - With one seed per arm the spread is unknown, so no comparison is drawn before seeds 42 and 43.
+  - Next:
+    - Seed 123456's `fixpoint` run, once `fixpoint-p3-fixpoint-5em5` finishes and `select_lr.py` picks `fixpoint`'s
+      rate. The rule is per arm (`docs/preregistration/E2.md`, selection rule), so it does not wait for `mlm`.
+    - `mlm`'s run, the seed's fourth, waits for both its rate (the `mlm` 5e-5 pretraining run, after Kaggle's
+      2027-01-02 reset) and the 2027-01-04 units grant.
+    - Seed 42 comes after the 2027-01-04 grant, and seed 43 after the grant after that.
