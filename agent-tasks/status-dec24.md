@@ -6,10 +6,10 @@ plan_sections: ["Milestones and order of work"]
 experiments: []
 agent: claude
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 Rewrite docs/status/STATUS.md (scripts/status/narrate.sh) from dashboard/data.json and recent history.

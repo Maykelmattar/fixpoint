@@ -6,10 +6,10 @@ plan_sections: ["Phase 3: Training objectives and recipe"]
 experiments: [E2]
 agent: claude
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 This is the first step of `encoder-pairwise`: a sound dependence tool and the measured coverage of its labels on

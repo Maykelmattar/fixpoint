@@ -6,10 +6,10 @@ plan_sections: ["Phase 3: Training objectives and recipe"]
 experiments: [E2]
 agent: claude
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 Record the owner's decision of 2026-12-24 (`docs/decisions/2026-12-24-primevul-colab.md`).
