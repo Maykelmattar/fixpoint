@@ -6,10 +6,10 @@ plan_sections: ["Compute and infrastructure"]
 experiments: [E2]
 agent: claude
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 The owner's second probe in the same Colab session stopped at once: `git clone` found `/tmp/fixpoint` from the first

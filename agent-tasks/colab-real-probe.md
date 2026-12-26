@@ -6,10 +6,10 @@ plan_sections: ["Compute and infrastructure"]
 experiments: [E2]
 agent: claude
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 The first A100 probe (2026-12-24) took 28.5 s per optimizer step, about 9.4 h for a full run. Its synthetic programs
