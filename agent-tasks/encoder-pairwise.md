@@ -69,3 +69,7 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   (`ctrl`, `data` from `prog_data`), BCE over the pairs of distinct lines, with `encoder_data.py --pdg-root` writing
   the fields. Off by default; without the weights the model matches E2's exactly. CPU tests run in a Python 3.8
   environment with TRACED's packages (`tests/test_p3_pretrain_pairs.py`).
+- 2026-12-26: the pair heads no longer move the training random stream (PR pair-rng). TRACED seeds before building
+  the model, and the same stream then shuffles the data and draws the masks, so building the heads from it would
+  have given the PDBERT-style arm other batches and masks than `fixpoint` and `mlm`. They are now built from a copy
+  of it and skipped by the weight initializer; a CPU test checks the stream is the same with and without them.
