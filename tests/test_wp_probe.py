@@ -1,5 +1,5 @@
 """scripts/p3/wp_probe.py on a two-function program: a check Eva proves in context and WP cannot prove alone.
-Needs Frama-C with Alt-Ergo and Z3."""
+The end-to-end test needs Frama-C with Alt-Ergo and Z3."""
 
 import importlib.util
 import json
@@ -15,11 +15,20 @@ probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 
 FRAMAC = os.environ.get("FRAMAC") or shutil.which("frama-c")
-pytestmark = pytest.mark.skipif(FRAMAC is None or not shutil.which("alt-ergo"), reason="needs Frama-C and Alt-Ergo")
+needs_framac = pytest.mark.skipif(FRAMAC is None or not shutil.which("alt-ergo"), reason="needs Frama-C and Alt-Ergo")
 
 PROGRAM = "int get(int *p) { return *p; }\nint main(void) {\n  int x = 1;\n  return get(&x);\n}\n"
 
 
+def test_repeated_check_counts_once_at_its_weakest():
+    row = {"function": "main", "file": "/x/s.c", "line": 3, "property_kind": "signed_overflow", "property": "i + 1 ≤ 9"}
+    checks, rows = probe.weakest([{**row, "status": "valid"}, {**row, "status": "unknown"},
+                                  {**row, "status": "valid_under_hypotheses"}, {**row, "line": 4, "status": "valid"}])
+    assert checks == {probe.key(row): "unknown", probe.key({**row, "line": 4}): "valid"}
+    assert rows == {"valid": 2, "unknown": 1, "valid_under_hypotheses": 1}
+
+
+@needs_framac
 def test_context_only_check(tmp_path):
     source = tmp_path / "s.c"
     source.write_text(PROGRAM)
