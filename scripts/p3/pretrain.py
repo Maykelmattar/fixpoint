@@ -24,9 +24,11 @@ Pairwise dependence objectives, as PDBERT's (ICSE 2024), are off unless --ctrl_d
 positive; their heads are only built then, so the other arms' model and random draws are unchanged. They predict, for
 each ordered pair of statement lines of a program (encoder_data.py's dep_lines), whether the first is control or data
 dependent on the second. As in PDBERT, a line is the mean of its tokens' states, a one-layer MLP with ReLU follows,
-and a bilinear form scores the pair; the loss is binary cross-entropy averaged over the pairs of distinct lines
-present after truncation, without class weights. PDBERT predicts data dependence between tokens; here both kinds are
-between lines, the granularity of the labels (docs/decisions/2026-12-19-k1-pdbert-arm.md).
+a bilinear form scores the pair, and the loss is binary cross-entropy without class weights. Unlike PDBERT, which
+averages over every entry of a program's matrix, the mean is over the batch's pairs of distinct lines present after
+truncation, so a program counts about as its number of lines squared (a line never depends on itself in the labels).
+PDBERT predicts data dependence between tokens; here both kinds are between lines, the granularity of the labels
+(docs/decisions/2026-12-19-k1-pdbert-arm.md), and several statements on one line make one node.
 """
 
 import argparse
@@ -90,7 +92,8 @@ def pool_lines(hidden, node_ids):
     n = max(int(node_ids.max()) + 1, 1)
     member = (node_ids.unsqueeze(-1) == torch.arange(n, device=node_ids.device)).to(hidden.dtype)
     counts = member.sum(1)
-    return member.transpose(1, 2) @ hidden / counts.clamp(min=1).unsqueeze(-1), counts > 0
+    weights = member / counts.clamp(min=1).unsqueeze(1)  # normalized before the product: no fp16 overflow
+    return weights.transpose(1, 2) @ hidden, counts > 0
 
 
 def pair_loss(logits, labels, present):
@@ -99,7 +102,7 @@ def pair_loss(logits, labels, present):
     eye = torch.eye(logits.size(1), dtype=torch.bool, device=logits.device)
     valid = present.unsqueeze(2) & present.unsqueeze(1) & ~eye
     if not bool(valid.any()):
-        return logits.sum() * 0.0
+        return logits[:, :0].sum()  # an empty sum: 0, never NaN, with a gradient path
     return nn.functional.binary_cross_entropy_with_logits(logits[valid], labels[valid].to(logits.dtype))
 
 

@@ -27,7 +27,8 @@ more fields hold statement-level dependencies for the pairwise objectives (scrip
 - dep_lines: the statement lines, the lines of the program's own file with a statement in Frama-C's PDG;
 - ctrl_pairs and data_pairs: `line:depends_on` pairs between distinct statement lines, from the plugin's `ctrl` and
   `prog_data` (data dependence through the program's own memory, not through libc's state).
-A program without a dependence file gets empty dep_lines and pairs.
+A program without a dependence file gets empty dep_lines and pairs. card.json counts lines and pairs before the
+truncation at pretraining's --max_seq_length, so they overstate what is trained on long programs.
 
 Only facts with a reason to be asked get a label, under the rules of `fixpoint.meaning` that select the Phase 2
 questions (value ranges, reachability, branches, runtime errors). The others get `##`: for example the counter of a
