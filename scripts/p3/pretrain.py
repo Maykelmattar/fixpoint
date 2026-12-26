@@ -116,7 +116,8 @@ class FixpointModel(TracedModel):
             # the masks. The pair heads draw from a forked stream with its own seed, so every arm sees the same
             # batches and masks, and the heads' weights share no draws with them.
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(torch.initial_seed() + 1)
+                # the CPU generator only: torch.manual_seed would also reseed CUDA, which the fork does not restore
+                torch.default_generator.manual_seed((torch.initial_seed() + 1) % 2**64)
                 self.pair_cls = nn.ModuleDict({kind: PairHead(config.hidden_size)
                                                for kind in SETTINGS["pair_weights"]})
             for module in self.pair_cls.modules():

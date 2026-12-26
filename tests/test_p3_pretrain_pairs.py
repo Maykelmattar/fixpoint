@@ -186,3 +186,13 @@ def test_pair_heads_leave_the_random_stream_alone(tmp_path, monkeypatch, checkpo
         off, on = dict(built["off" + kind].named_parameters()), dict(built["on" + kind].named_parameters())
         assert all(torch.equal(value, on[name]) for name, value in off.items())
         assert not torch.equal(on["pair_cls.ctrl.mlp.weight"], on["pair_cls.data.mlp.weight"])
+
+
+def test_pair_heads_leave_the_cuda_seed_alone(monkeypatch):
+    # dropout draws on the GPU: building the heads must not reseed CUDA (the fork restores only the CPU stream)
+    calls = []
+    monkeypatch.setattr(torch.cuda, "manual_seed_all", lambda seed: calls.append(seed))
+    monkeypatch.setattr(torch.cuda, "manual_seed", lambda seed: calls.append(seed))
+    monkeypatch.setitem(pretrain.SETTINGS, "pair_weights", {"ctrl": 1.0, "data": 1.0})
+    tiny_model()
+    assert calls == [0]  # tiny_model's own torch.manual_seed(0), nothing from the heads
