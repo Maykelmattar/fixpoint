@@ -83,7 +83,7 @@ Kaggle and Colab units go to other heavy training. Because E2 uses a single layo
   `pytorch_model.bin` present). Outputs are in
   `~/Workspace/fixpoint-wt/gemini-p2-codenet-corpus/data/p3/e2-pretrain/<kernel>`, not committed.
 
-  | Run | Training | Session | eval_loss: first, best, last of 12 |
+  | Run | Training (tqdm average, evaluations included) | Session | eval_loss: first, best, last of 12 |
   |---|---|---|---|
   | `fixpoint-p3-fixpoint-2em5` | 9:23:52 (28.4 s/step) | 34,245 s (9.5 h) | 2.663, 1.142 (10), 1.150 |
   | `fixpoint-p3-mlm-2em5` | 9:35:59 (29.0 s/step) | 34,968 s (9.7 h) | 0.893, 0.232 (10), 0.234 |
@@ -93,6 +93,5 @@ Kaggle and Colab units go to other heavy training. Because E2 uses a single layo
   - **Quota.** With the probe, this week has used about 19.3 h of 30 h.
   - **Third run.** `fixpoint-p3-fixpoint-5em5` was pushed when `fixpoint` finished, while `mlm` was still running
     (Kaggle allows two sessions at once). That changes the timing, not the quota.
-    - It was pushed from rev 96401c0. The only change since 95242d4 is these task notes, so the code is the same.
+    - It was pushed from rev 96401c0. The only changes since 95242d4 are these task notes and a review record, so the code is the same.
     - It needs about 9.6 h, leaving about 1 h of margin.
-
