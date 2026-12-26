@@ -163,3 +163,22 @@ def test_datasets_map_keeps_the_pair_lists(pairs_on):
     assert data["ctrl_pairs"] == [[0], [1, 2, 1]] and data["data_pairs"] == [[0], [1, 1, 0]]
     batch = pretrain.Collator(TOKENIZER)([data[0], data[1]])
     assert int(batch["ctrl_labels"][0].sum()) == 0 and batch["ctrl_labels"][1].nonzero().tolist() == [[2, 1]]
+
+
+def test_pair_heads_leave_the_random_stream_alone(tmp_path, monkeypatch):
+    # TRACED seeds before building the model and then shuffles and masks from the same stream: the pair heads must
+    # not move it, or the PDBERT-style arm would see other batches and masks than the other arms
+    tiny_model().save_pretrained(tmp_path)
+    after = {}
+    for arm, weights in (("off", {}), ("on", {"ctrl": 1.0, "data": 1.0})):
+        monkeypatch.setitem(pretrain.SETTINGS, "pair_weights", weights)
+        torch.manual_seed(42)
+        model = pretrain.FixpointModel.from_pretrained(tmp_path, num_abs_value=len(pretrain.ABS_VALUE))
+        after[arm] = torch.get_rng_state()
+        torch.manual_seed(42)
+        fresh = pretrain.FixpointModel(model.config, num_abs_value=len(pretrain.ABS_VALUE))
+        after[arm + "-fresh"] = torch.get_rng_state()
+    assert torch.equal(after["off"], after["on"]) and torch.equal(after["off-fresh"], after["on-fresh"])
+    # each head gets its own initialization
+    for built in (model, fresh):
+        assert not torch.equal(built.pair_cls["ctrl"].mlp.weight, built.pair_cls["data"].mlp.weight)

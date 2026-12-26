@@ -112,8 +112,20 @@ class FixpointModel(TracedModel):
         self.line_cls = nn.ModuleDict({name: nn.Linear(config.hidden_size, len(classes))
                                        for name, classes in LINE_HEADS.items()})
         if SETTINGS["pair_weights"]:
-            self.pair_cls = nn.ModuleDict({kind: PairHead(config.hidden_size) for kind in SETTINGS["pair_weights"]})
+            # TRACED seeds before building the model, and the same random stream then shuffles the data and draws
+            # the masks. The pair heads draw from a copy of it, so every arm sees the same batches and masks.
+            with torch.random.fork_rng(devices=[]):
+                self.pair_cls = nn.ModuleDict({kind: PairHead(config.hidden_size)
+                                               for kind in SETTINGS["pair_weights"]})
+            for module in self.pair_cls.modules():
+                module.fixpoint_pair_head = True
         self.post_init()
+
+    def _init_weights(self, module):
+        # The pair heads keep PyTorch's initialization from __init__: initializing them again here, after
+        # from_pretrained, would draw from the shared stream.
+        if not getattr(module, "fixpoint_pair_head", False):
+            super()._init_weights(module)
 
     def forward(self, input_ids=None, attention_mask=None, mlm_labels=None, var_type_labels=None,
                 value_type_labels=None, abs_value_labels=None, reach_labels=None, branch_labels=None,
