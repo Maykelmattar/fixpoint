@@ -163,3 +163,36 @@ def test_datasets_map_keeps_the_pair_lists(pairs_on):
     assert data["ctrl_pairs"] == [[0], [1, 2, 1]] and data["data_pairs"] == [[0], [1, 1, 0]]
     batch = pretrain.Collator(TOKENIZER)([data[0], data[1]])
     assert int(batch["ctrl_labels"][0].sum()) == 0 and batch["ctrl_labels"][1].nonzero().tolist() == [[2, 1]]
+
+
+@pytest.mark.parametrize("checkpoint", ["backbone", "model"])
+def test_pair_heads_leave_the_random_stream_alone(tmp_path, monkeypatch, checkpoint):
+    # TRACED seeds before building the model and then shuffles and masks from the same stream: the pair heads must
+    # not move it, or the PDBERT-style arm would see other batches and masks than the other arms. "backbone" is a
+    # checkpoint without heads, as unixcoder-base-nine (every head initialized as a missing key).
+    model = tiny_model()
+    (model.roberta if checkpoint == "backbone" else model).save_pretrained(tmp_path)
+    after, built = {}, {}
+    for arm, weights in (("off", {}), ("on", {"ctrl": 1.0, "data": 1.0})):
+        monkeypatch.setitem(pretrain.SETTINGS, "pair_weights", weights)
+        torch.manual_seed(42)
+        built[arm] = pretrain.FixpointModel.from_pretrained(tmp_path, num_abs_value=len(pretrain.ABS_VALUE))
+        after[arm] = torch.get_rng_state()
+        torch.manual_seed(42)
+        built[arm + "-fresh"] = pretrain.FixpointModel(model.config, num_abs_value=len(pretrain.ABS_VALUE))
+        after[arm + "-fresh"] = torch.get_rng_state()
+    assert torch.equal(after["off"], after["on"]) and torch.equal(after["off-fresh"], after["on-fresh"])
+    for kind in ("", "-fresh"):  # every other weight is the same; each head gets its own initialization
+        off, on = dict(built["off" + kind].named_parameters()), dict(built["on" + kind].named_parameters())
+        assert all(torch.equal(value, on[name]) for name, value in off.items())
+        assert not torch.equal(on["pair_cls.ctrl.mlp.weight"], on["pair_cls.data.mlp.weight"])
+
+
+def test_pair_heads_leave_the_cuda_seed_alone(monkeypatch):
+    # dropout draws on the GPU: building the heads must not reseed CUDA (the fork restores only the CPU stream)
+    calls = []
+    monkeypatch.setattr(torch.cuda, "manual_seed_all", lambda seed: calls.append(seed))
+    monkeypatch.setattr(torch.cuda, "manual_seed", lambda seed: calls.append(seed))
+    monkeypatch.setitem(pretrain.SETTINGS, "pair_weights", {"ctrl": 1.0, "data": 1.0})
+    tiny_model()
+    assert calls == [0]  # tiny_model's own torch.manual_seed(0), nothing from the heads
