@@ -59,3 +59,8 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   either from context dependence or from WP's weakness; 105 of those 156 checks are in `main`. Recommendation: a
   1,000-program sample (about 19 h at 2 jobs) if the family joins after E2. The frozen eval set's `local_safety`
   answers for `2048` were checked against a fresh WP run: all 44 match.
+- 2026-12-26: dependence problems 3 and 4 fixed (`docs/decisions/2026-12-24-pdg-probe.md`). A read of a brace-initialised
+  local's implicit zeros now depends on its declaration, and `strcat`/`strncat` on the writes of their destination.
+  Both only add pairs: +5 on the 200 sampled programs; +2.2% `prog_data` pairs on 150 programs using the brace idiom
+  (34 of them change) and +6.4% on the 8 calling `strcat`. No pair is lost. The dependence labels now have no open
+  problem of their own; the remaining approximations come from Frama-C's libc specifications.

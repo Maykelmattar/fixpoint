@@ -13,6 +13,12 @@
            of what this statement reads (Inout) outside libc's variables.
    Only dependencies on source statements are kept: nodes without a statement
    (declarations, inputs, the entry) and CIL's block statements are left out.
+   Two kinds of dependency the PDG misses are added, in data and prog_data:
+   - a local initialised with braces (`int a[8] = {0};`) also defines its implicit
+     zeros, so a read of a part of it that no write defines depends on its
+     declaration;
+   - strcat and strncat read their destination's string, so they depend on the
+     writes of the objects it points into.
    The graph is built on Eva's results, so
    it is sound for the analysed entry point: a dependence that can occur on
    some execution is never missing.
@@ -53,10 +59,11 @@ let stmts nodes =
 let deps field found = [ field, `List (List.map (fun s -> `List [ `Int s.sid; `Int (line s) ]) found) ]
 
 (* What a statement reads outside libc's variables. A condition's statement reads only its expression: Inout's
-   inputs of an if or a switch also cover its branches. *)
+   inputs of an if or a switch also cover its branches, and a loop's its body (its test is an if inside). *)
 let program_reads stmt =
   let read = match stmt.skind with
     | If (e, _, _, _) | Switch (e, _, _, _) | Return (Some e, _) -> Inout.expr_inputs stmt e
+    | Loop _ -> Locations.Zone.bottom
     | _ -> Inout.stmt_inputs stmt
   in
   Locations.Zone.filter_base (fun base ->
@@ -64,17 +71,74 @@ let program_reads stmt =
       | vi -> not (Cil.is_in_libc vi.vattr)
       | exception Base.Not_a_C_variable -> true) read
 
-(* The data dependencies of [stmt] that define part of what it reads in the program's own memory. Intersected
-   with [data], so a statement defining only an address [stmt] uses stays in [addr]. *)
-let program_data pdg stmt data =
-  let zone = program_reads stmt in
+(* The locals of a function initialised with braces, by variable id, with their declaration. CIL keeps only the
+   explicit initialisers; C sets the rest of the object to zero, and so does Eva. *)
+let compound_inits fundec =
+  let inits = Hashtbl.create 8 in
+  List.iter (fun s ->
+      match s.skind with
+      | Instr (Local_init (v, AssignInit (CompoundInit _), _)) -> Hashtbl.replace inits v.vid s
+      | _ -> ()) fundec.sallstmts;
+  inits
+
+(* What no write in the function defines on some path to [stmt]: the PDG answers it with an implicit input of the
+   function (a node without a statement) or leaves it undefined. *)
+let unwritten defining undef =
+  let implicit = List.filter_map (fun (node, part) ->
+      match PdgTypes.Node.elem_key node, part with
+      | PdgIndex.Key.SigKey (PdgIndex.Signature.In (PdgIndex.Signature.InImpl _)), Some z -> Some z
+      | PdgIndex.Key.SigKey (PdgIndex.Signature.In (PdgIndex.Signature.InImpl z)), None -> Some z
+      | _ -> None) defining
+  in
+  List.fold_left Locations.Zone.join (Option.value undef ~default:Locations.Zone.bottom) implicit
+
+(* The declarations whose implicit zeros [stmt] may read: the part of [unwritten] that lies in a local
+   initialised with braces. Every path to [stmt] runs that local's declaration, so the zeros, or nothing, define
+   that part. *)
+let implicit_init_defs inits zone =
   if Locations.Zone.(equal zone bottom) then []
   else
-    let defining, _undef = Pdg.Api.find_location_nodes_at_stmt pdg stmt ~before:true zone in
-    let defs = stmts (List.map fst defining) in
-    List.filter (fun s -> List.exists (fun d -> d.sid = s.sid) defs) data
+    let reads vid =
+      try Locations.Zone.fold_bases (fun base found ->
+          found || (match Base.to_varinfo base with
+              | vi -> vi.vid = vid
+              | exception Base.Not_a_C_variable -> false)) zone false
+      with Abstract_interp.Error_Top -> true  (* an imprecise read may read any of them *)
+    in
+    Hashtbl.fold (fun vid s acc -> if reads vid then s :: acc else acc) inits []
 
-let stmt_fact emit kf pdg stmt =
+(* strcat and strncat read the string already in their destination, which the \from clauses of Frama-C's libc
+   specifications leave out, so the PDG misses it. The whole objects the destination may point into stand for it. *)
+let appended_to stmt =
+  match stmt.skind with
+  | Instr (Call (_, Var f, dest :: _, _))
+    when f.vname = "strcat" || f.vname = "strncat" ->
+    let pointer = Eva.Results.(before stmt |> eval_exp dest |> as_cvalue) in
+    (try Cvalue.V.fold_bases (fun base zone ->
+         Locations.Zone.join zone (Locations.Zone.inject base Int_Intervals.top)) pointer Locations.Zone.bottom
+     with Abstract_interp.Error_Top -> Locations.Zone.top)
+  | _ -> Locations.Zone.bottom
+
+(* The data dependencies of [stmt] in all memory and in the program's own: [data], the PDG's, and the ones the
+   PDG misses, the implicit zeros [stmt] reads and the destination strcat appends to.
+   prog_data keeps a dependency of [data] when its statement defines part of what [stmt] reads in the program's
+   own memory, so a statement defining only an address [stmt] uses stays in [addr]. *)
+let program_data inits pdg stmt data =
+  let find zone =
+    if Locations.Zone.(equal zone bottom) then [], []
+    else
+      let defining, undef = Pdg.Api.find_location_nodes_at_stmt pdg stmt ~before:true zone in
+      let defs = stmts (List.map fst defining) in
+      defs, implicit_init_defs inits (unwritten defining undef)
+  in
+  let defs, zeros = find (program_reads stmt) in
+  let appended, appended_zeros = find (appended_to stmt) in
+  let missed = List.filter (fun s -> s.sid <> stmt.sid) (zeros @ appended @ appended_zeros) in
+  let add found = List.sort_uniq (fun a b -> compare a.sid b.sid) (missed @ found) in
+  let own = List.filter (fun s -> List.exists (fun d -> d.sid = s.sid) defs) data in
+  add data, add own
+
+let stmt_fact emit kf inits pdg stmt =
   match stmt.skind with
   | Block _ | UnspecifiedSequence _ -> ()
   | _ ->
@@ -86,7 +150,7 @@ let stmt_fact emit kf pdg stmt =
       let self s = s.sid = stmt.sid in
       let drop_self = List.filter (fun s -> not (self s)) in
       let pos = fst (Cil_datatype.Stmt.loc stmt) in
-      let data = drop_self (stmts (gather Pdg.Api.direct_data_dpds)) in
+      let data, prog_data = program_data inits pdg stmt (drop_self (stmts (gather Pdg.Api.direct_data_dpds))) in
       emit (`Assoc ([
           "tool", `String "pdg";
           "fact", `String "dependence";
@@ -95,7 +159,7 @@ let stmt_fact emit kf pdg stmt =
           "line", `Int pos.Filepath.pos_lnum;
           "sid", `Int stmt.sid ]
           @ deps "data" data
-          @ deps "prog_data" (program_data pdg stmt data)
+          @ deps "prog_data" prog_data
           @ deps "ctrl" (drop_self (stmts (gather Pdg.Api.direct_ctrl_dpds)))
           @ deps "addr" (drop_self (stmts (gather Pdg.Api.direct_addr_dpds)))))
 
@@ -109,7 +173,7 @@ let function_facts emit kf =
         emit (`Assoc [ "tool", `String "pdg"; "fact", `String "pdg_unavailable";
                        "function", `String (Kernel_function.get_name kf);
                        "top", `Bool (PdgTypes.Pdg.is_top pdg) ])
-      else List.iter (stmt_fact emit kf pdg) fundec.sallstmts
+      else List.iter (stmt_fact emit kf (compound_inits fundec) pdg) fundec.sallstmts
     end
 
 let dump file =

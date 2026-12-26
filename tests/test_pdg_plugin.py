@@ -72,3 +72,70 @@ def test_program_memory_kept(deps):
 def test_prog_data_is_a_subset(deps):
     for entry in deps.values():
         assert entry["prog_data"] <= entry["data"]
+
+
+# Implicit zeros: `{0}` and `{1}` leave the rest of the array zero, which Frama-C's PDG does not take as a write.
+ZEROS = """#include <stdio.h>
+int main(void) {
+  int a[8] = {0};
+  int b[4] = {1};
+  int u, w, n, c;
+  if (scanf("%d", &n) != 1) return 1;
+  u = a[7];
+  w = b[0];
+  b[2] = n;
+  w += b[2];
+  if (n > 0) c = 1;
+  for (int i = 0; i < 2; i++)
+    u += a[i + 4];
+  return u + w + c + b[3];
+}
+"""
+
+
+def _deps(tmp, source):
+    (tmp / "p.c").write_text(source)
+    out = tmp / "deps.jsonl"
+    subprocess.run([FRAMAC, str(tmp / "p.c"), f"-load-module={PLUGIN}", "-rte", "-then", "-eva",
+                    "-fixpoint-pdg", str(out)], check=True, capture_output=True)
+    by_line = {}
+    for row in map(json.loads, out.read_text().splitlines()):
+        if row["fact"] == "dependence" and row["file"].endswith("p.c"):
+            entry = by_line.setdefault(row["line"], {"data": set(), "prog_data": set()})
+            for kind in entry:
+                entry[kind] |= {line for _, line in row[kind]}
+    return by_line
+
+
+def test_implicit_zeros_depend_on_the_declaration(tmp_path):
+    deps = _deps(tmp_path, ZEROS)
+    assert deps[7]["prog_data"] == {3}  # a[7] is an implicit zero
+    assert deps[8]["prog_data"] == {4}  # b[0] is explicit
+    assert deps[10]["prog_data"] == {8, 9}  # b[2] was overwritten exactly: no zero is read
+    assert 3 in deps[13]["prog_data"] and 3 not in deps[12]["data"]  # the loop body reads zeros, its header not
+    assert 4 in deps[14]["prog_data"]  # b[3] is an implicit zero
+    assert 3 not in deps[14]["data"]  # nothing of a is read
+    assert all(entry["prog_data"] <= entry["data"] for entry in deps.values())
+
+
+# strcat and strncat read their destination's string, which the libc specifications' \from clauses leave out.
+APPEND = """#include <stdio.h>
+#include <string.h>
+int main(void) {
+  char e[32], f[8] = "x";
+  char *q = e;
+  if (scanf("%7s", f) != 1) return 1;
+  strcpy(e, "ab");
+  strcat(q, f);
+  strncat(e, "cd", 1);
+  printf("%s\\n", e);
+  return 0;
+}
+"""
+
+
+def test_strcat_reads_its_destination(tmp_path):
+    deps = _deps(tmp_path, APPEND)
+    assert {5, 6, 7} <= deps[8]["prog_data"]  # q, f and the string strcpy wrote
+    assert {7, 8} <= deps[9]["prog_data"]
+    assert all(entry["prog_data"] <= entry["data"] for entry in deps.values())
