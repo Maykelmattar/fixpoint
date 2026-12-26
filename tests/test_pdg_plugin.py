@@ -139,3 +139,25 @@ def test_strcat_reads_its_destination(tmp_path):
     assert {5, 6, 7} <= deps[8]["prog_data"]  # q, f and the string strcpy wrote
     assert {7, 8} <= deps[9]["prog_data"]
     assert all(entry["prog_data"] <= entry["data"] for entry in deps.values())
+
+
+# A callee that writes the caller's array before reading it reads no zero; one that reads it first does.
+CALLS = """#include <stdio.h>
+int g;
+void fill(int *p, int n) { p[3] = n; g = p[3]; }
+int sum(int *p) { return p[5]; }
+int main(void) {
+  int n;
+  if (scanf("%d", &n) != 1) return 1;
+  int h[8] = {0};
+  fill(h, n);
+  int k[8] = {0};
+  return sum(k) + h[3] + g;
+}
+"""
+
+
+def test_calls_read_zeros_only_through_the_callees_operational_inputs(tmp_path):
+    deps = _deps(tmp_path, CALLS)
+    assert 8 not in deps[9]["data"]  # fill writes p[3] before it reads it
+    assert 10 in deps[11]["prog_data"] and 8 not in deps[11]["data"]  # sum reads k[5]; h[3] was written by fill

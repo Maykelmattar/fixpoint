@@ -20,8 +20,11 @@
    - strcat and strncat read their destination's string, so they depend on the
      writes of the objects it points into.
    The graph is built on Eva's results, so
-   it is sound for the analysed entry point: a dependence that can occur on
-   some execution is never missing.
+   it is sound for the analysed entry point, up to Frama-C's libc
+   specifications: a dependence that can occur on some execution is never
+   missing, except through a libc function whose specification leaves out a
+   flow (scanf's "%s" writes its whole buffer; realloc's new block does not
+   come from the old one).
 
    Load with -load-module=eva,pdg,inout,<this>.cmxs -fixpoint-pdg <file>. Kept apart
    from fixpoint_facts so that the Phase 2 facts stay as they were built. *)
@@ -71,6 +74,24 @@ let program_reads stmt =
       | vi -> not (Cil.is_in_libc vi.vattr)
       | exception Base.Not_a_C_variable -> true) read
 
+(* What [stmt] may read before writing it, for the implicit zeros: [program_reads], except at a call to a defined
+   function. Inout's inputs of a call cover all the callee reads, also what it wrote first (`p[3] = n; g = p[3];`
+   reads no zero of the caller's array); the callee's operational inputs do not. Its formals and locals are left
+   out: a recursive call's frame has the caller's variables. *)
+let zero_reads stmt =
+  match stmt.skind with
+  | Instr (Call (_, f, args, _)) ->
+    let zone = Eva.Results.(before stmt |> lval_deps (f, NoOffset)) in
+    let zone = List.fold_left (fun z e -> Locations.Zone.join z (Inout.expr_inputs stmt e)) zone args in
+    (match Eva.Results.(before stmt |> eval_callee f) with
+     | Ok kfs -> List.fold_left (fun z kf ->
+         let io = Inout.get_precise_inout ~stmt kf in
+         Locations.Zone.join z (Locations.Zone.filter_base
+                                  (Eva.Logic_inout.accept_base ~formals:false ~locals:false kf)
+                                  io.Inout_type.over_inputs)) zone kfs
+     | Error _ -> Locations.Zone.top)
+  | _ -> program_reads stmt
+
 (* The locals of a function initialised with braces, by variable id, with their declaration. CIL keeps only the
    explicit initialisers; C sets the rest of the object to zero, and so does Eva. *)
 let compound_inits fundec =
@@ -93,8 +114,8 @@ let unwritten defining undef =
   List.fold_left Locations.Zone.join (Option.value undef ~default:Locations.Zone.bottom) implicit
 
 (* The declarations whose implicit zeros [stmt] may read: the part of [unwritten] that lies in a local
-   initialised with braces. Every path to [stmt] runs that local's declaration, so the zeros, or nothing, define
-   that part. *)
+   initialised with braces. A path to [stmt] in the local's scope runs its declaration (but for a goto past it),
+   so on a path where no write defines that part, the zeros do. *)
 let implicit_init_defs inits zone =
   if Locations.Zone.(equal zone bottom) then []
   else
@@ -131,7 +152,9 @@ let program_data inits pdg stmt data =
       let defs = stmts (List.map fst defining) in
       defs, implicit_init_defs inits (unwritten defining undef)
   in
-  let defs, zeros = find (program_reads stmt) in
+  let reads = program_reads stmt in
+  let defs, zeros = find reads in
+  let zeros = match stmt.skind with Instr (Call _) -> snd (find (zero_reads stmt)) | _ -> zeros in
   let appended, appended_zeros = find (appended_to stmt) in
   let missed = List.filter (fun s -> s.sid <> stmt.sid) (zeros @ appended @ appended_zeros) in
   let add found = List.sort_uniq (fun a b -> compare a.sid b.sid) (missed @ found) in
