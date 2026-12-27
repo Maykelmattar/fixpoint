@@ -81,3 +81,23 @@ sees its unit price before any real run.
   `--family 1`, because PrimeVul has its own unadjusted test. Its point estimates for seed 123456's `traced` and
   `unixcoder` runs equal their `score.json` (F1 19.11 and 19.70, P-C 1.77 and 1.24). No comparison is drawn
   before seeds 42 and 43.
+- 2026-12-27: **seed 123456's `fixpoint` run done** (Colab A100, bf16, private Kaggle dataset
+  `fixpoint-primevul-fixpoint-seed123456`, outputs in `data/p3/primevul/fixpoint-seed123456`, not committed).
+  - Provenance: rev 717422e, seed 123456, bf16, kernel `fixpoint-p3-fixpoint-5em5`, checkpoint sha256
+    `f5b273030632d0dc31cbf1387d01be756d433feeee2c4285a0e8e6a7d11ae226` (the rate `select_lr.py` chose).
+  - All 25,911 test predictions and 564 pairs; `selected_pairs.json` is byte-identical to `traced`'s and `unixcoder`'s.
+  - `train.log`: only the pretraining heads (`lm_head`, `line_cls`, `abs_value_cls`, `value_type_cls`, `var_type_cls`)
+    are unused, and only `classifier.*` is newly initialized, so the whole encoder was loaded.
+
+  | Arm | F1 | VD-S | Acc | Precision | Recall | P-C | P-V | P-B | P-R |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `fixpoint` | 20.95 | 87.77 | 97.06 | 37.55 | 14.53 | 1.42 (8 pairs) | 11.35 | 86.17 | 1.06 |
+  | `unixcoder` | 19.70 | 90.22 | 96.85 | 31.25 | 14.39 | 1.24 (7 pairs) | 10.28 | 87.59 | 0.89 |
+  | `traced` | 19.11 | 90.50 | 96.90 | 31.77 | 13.67 | 1.77 (10 pairs) | 9.40 | 87.77 | 1.06 |
+
+  - `scripts/p3/compare.py --family 1`, exploratory with one seed per arm (paired bootstrap, 10,000 resamples):
+    - F1, `fixpoint` against `unixcoder`: Δ +1.25, 95% CI [−1.42, 3.84], p 0.357; against `traced`: Δ +1.84,
+      [−0.97, 4.70], p 0.196.
+    - P-C, against `unixcoder`: Δ +0.18, [−0.53, 1.06], p 0.819; against `traced`: Δ −0.35, [−1.42, 0.53], p 0.601.
+  - No difference is significant, and with one seed the spread across seeds is unknown, so no comparison is drawn
+    before seeds 42 and 43. `mlm`'s run, the seed's fourth, still waits for its rate and the 2027-01-04 grant.
