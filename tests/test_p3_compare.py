@@ -113,3 +113,42 @@ def test_mcnemar_exact() -> None:
     a = np.array([True] * 5 + [False] * 3)
     b = np.array([False] * 5 + [False] * 3)
     assert compare.mcnemar(a, b) == {"a_only": 5, "b_only": 0, "p": 2 / 32}
+
+
+def primevul_run(path: Path, test: list[tuple[int, int]], pairs: list[tuple[int, int, int, int]]) -> Path:
+    """test: (target, pred) per function; pairs: (first target, first pred, second target, second pred)."""
+    path.mkdir(parents=True)
+    (path / "predictions_test.jsonl").write_text("".join(
+        json.dumps({"idx": i, "target": y, "pred": p, "score": 0.5}) + "\n" for i, (y, p) in enumerate(test)))
+    rows = []
+    for i, (y1, p1, y2, p2) in enumerate(pairs):
+        rows += [{"idx": 100 + 2 * i, "commit_id": f"c{i}", "target": y1, "pred": p1},
+                 {"idx": 101 + 2 * i, "commit_id": f"c{i}", "target": y2, "pred": p2}]
+    (path / "predictions_paired.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+def test_primevul_f1_and_pairwise_correct(tmp_path) -> None:
+    test = [(1, 1), (0, 0), (1, 0), (0, 1), (1, 1), (0, 0)]  # a: tp 2, fp 1, fn 1 -> F1 = 4/6
+    # P-C needs the vulnerable one flagged and the patched one not, whichever comes first in the file
+    pairs_a = [(1, 1, 0, 0), (0, 0, 1, 1), (1, 1, 0, 1), (1, 0, 0, 0)]
+    pairs_b = [(1, 1, 0, 0), (0, 1, 1, 0), (1, 0, 0, 0), (1, 0, 0, 0)]
+    a = primevul_run(tmp_path / "a-seed123456", test, pairs_a)
+    b = primevul_run(tmp_path / "b-seed123456", [(y, 0) for y, _ in test], pairs_b)
+    f1 = compare.compare("primevul_f1", [a], [b], resamples=200, family=1)
+    assert f1["items"] == {"unit": "function", "n": 6}
+    assert f1["a"]["scores"] == [pytest.approx(200 * 2 / 6)] and f1["b"]["scores"] == [0.0]
+    pc = compare.compare("primevul_pc", [a], [b], resamples=200, family=1)
+    assert pc["items"] == {"unit": "pair", "n": 4}
+    assert pc["a"]["scores"] == [50.0] and pc["b"]["scores"] == [25.0]
+    assert pc["mcnemar"] == {"123456": {"a_only": 1, "b_only": 0, "p": 1.0}}
+
+
+def test_primevul_refuses_unpaired_or_invalid_runs(tmp_path) -> None:
+    a = primevul_run(tmp_path / "a", [(1, 1), (0, 0)], [(1, 1, 0, 0)])
+    b = primevul_run(tmp_path / "b", [(0, 1), (1, 0)], [(1, 1, 0, 0)])
+    with pytest.raises(ValueError, match="not paired"):
+        compare.compare("primevul_f1", [a], [b], resamples=10)
+    c = primevul_run(tmp_path / "c", [(1, 1), (0, 0)], [(1, 1, 1, 0)])  # a pair without a patched function
+    with pytest.raises(ValueError, match="labels must be"):
+        compare.compare("primevul_pc", [a], [c], resamples=10)

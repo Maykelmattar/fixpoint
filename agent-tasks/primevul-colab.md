@@ -76,3 +76,8 @@ sees its unit price before any real run.
     - `mlm`'s run, the seed's fourth, waits for both its rate (the `mlm` 5e-5 pretraining run, after Kaggle's
       2027-01-02 reset) and the 2027-01-04 units grant.
     - Seed 42 comes after the 2027-01-04 grant, and seed 43 after the grant after that.
+- 2026-12-27: `scripts/p3/compare.py` gains PrimeVul's two tests: `primevul_f1` (F1 over the test functions) and
+  `primevul_pc` (P-C over the paired test's pairs, each validated and oriented by the authors' `score.py`). Pass
+  `--family 1`, because PrimeVul has its own unadjusted test. Its point estimates for seed 123456's `traced` and
+  `unixcoder` runs equal their `score.json` (F1 19.11 and 19.70, P-C 1.77 and 1.24). No comparison is drawn
+  before seeds 42 and 43.
