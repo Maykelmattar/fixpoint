@@ -42,3 +42,27 @@ Have everything that follows E2's four pretraining runs ready before they start.
   4: beats, matches or loses per task, and E2, E3, the encoder criterion, the M3 decision point and "beyond
   dependencies". A comparison left out decides nothing that needs it; an incomplete one is refused.
   CPU tests: `tests/test_p3_decide.py`.
+- **Kaggle plan from the 2027-01-02 reset** (written 2026-12-27). The owner's order is pretraining, then the M1
+  seeds, then execution estimation.
+  - **M1 runs E2 needs:** 12 of the 24 `unixcoder` and `traced` runs on the four decision tasks are missing. They
+    are M1 indices 1, 2, 4, 5 (POJ-104, seeds 43 and 44), 13, 14, 16, 17 (Devign, seeds 43 and 44), 26, 29 (ReVeal,
+    seed 44) and 37, 40 (D2A, seed 43). The other 12 are in `runs/m1`, each with its predictions.
+    - They can run at today's main. Since the M1 sessions' commits (1a57be2, f54df5a), no file under
+      `code-bench/benchmarks/traced`, `code-bench/third_party`, `code-bench/envs` or `configs/m1_encoders.yaml`
+      has changed. The changes to `scripts/gpu/run.sh` and `scripts/kaggle/job.sh` only move logs and failure lists
+      to the matrix's root. `m1_encoders.py`'s `MATRIX_CONFIG` support gives M1's models the same command as before
+      (no `paths`, so the path is the model name).
+  - **Week of 2027-01-02** (two sessions at once):
+    1. `scripts/kaggle/push_pretrain.sh mlm 5e-5` right after the reset. It takes about 9.5 h; a run cut by the
+       quota cannot resume.
+    2. At the same time, `scripts/kaggle/push.sh m1-s3 "13 16 1 4 37 40 14 17"` (about 9.8 h), then
+       `scripts/kaggle/push.sh m1-s4 "2 5 26 29"` (about 4.8 h). The indices come from `plan.py --done` with every
+       other M1 index.
+    3. With the about 6 h left: `select_lr.py mlm` and the PR that sets `mlm`'s rate. If a short session fits, it
+       starts `fixpoint`'s fine-tuning. `fixpoint` has its rate, so its 12 runs need not wait for `mlm`'s.
+  - **The following weeks:** E2's fine-tuning, about 25 h. With `mlm`'s rate set,
+    `MATRIX_CONFIG=configs/e2_finetune.yaml scripts/kaggle/plan.py` gives three sessions. Each is pushed with
+    `MATRIX=configs/e2_finetune.yaml KERNEL_SOURCES="<user>/fixpoint-p3-fixpoint-5em5 <user>/fixpoint-p3-mlm-<rate>"
+    scripts/kaggle/push.sh e2-s<k> "<indices>"`, `<rate>` being `mlm`'s selected one (`2em5` or `5em5`); with `fixpoint` alone, its 12 runs plan into two sessions, about
+    17 h. Then execution estimation: 4 arms × 2 tasks × 3 seeds (`scripts/kaggle/push_exec.sh`). Its time per run
+    is not measured yet.
