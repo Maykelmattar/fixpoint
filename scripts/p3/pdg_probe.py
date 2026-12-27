@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Measure the dependence plugin (frama_c/pdg) on a sample of the Phase 2 programs: coverage and cost.
+"""Measure the dependence plugin (frama_c/pdg) on a sample of the Phase 2 programs, or all of them (--all, which
+ignores --n and --seed): coverage and cost.
 
     scripts/p3/pdg_probe.py --corpus data/p2/codenet --n 200 --jobs 3 --out <dir>
     scripts/p3/pdg_probe.py --corpus data/p2/codenet --all --jobs 3 --out data/p3/pdg   # the labels' corpus run
