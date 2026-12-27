@@ -6,10 +6,10 @@ plan_sections: ["Compute and infrastructure"]
 experiments: [E2]
 agent: claude
 risk: low
-status: in_progress
+status: done
 blocked_reason: ""
 created: 2026-12-24
-done: ""
+done: 2026-12-24
 ---
 # Goal
 The first Colab probe (2026-12-24, L4, main at d457677) trained and saved its model, then could not save it to Kaggle.

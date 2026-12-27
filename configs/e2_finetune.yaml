@@ -12,7 +12,7 @@ tasks: [poj104, devign, reveal, d2a]
 models: [fixpoint, mlm]
 out: runs/e2
 lr:
-  fixpoint: null
+  fixpoint: "5e-5"  # 2026-12-26: final eval_loss 0.904 at 5e-5 against 1.150 at 2e-5 (select_lr.py)
   mlm: null
 paths:
   fixpoint: /kaggle/input/**/p3/fixpoint-lr{lr}
