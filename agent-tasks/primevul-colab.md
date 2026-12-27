@@ -99,5 +99,11 @@ sees its unit price before any real run.
     - F1, `fixpoint` against `unixcoder`: Δ +1.25, 95% CI [−1.42, 3.84], p 0.357; against `traced`: Δ +1.84,
       [−0.97, 4.70], p 0.196.
     - P-C, against `unixcoder`: Δ +0.18, [−0.53, 1.06], p 0.819; against `traced`: Δ −0.35, [−1.42, 0.53], p 0.601.
-  - No difference is significant, and with one seed the spread across seeds is unknown, so no comparison is drawn
-    before seeds 42 and 43. `mlm`'s run, the seed's fourth, still waits for its rate and the 2027-01-04 grant.
+  - McNemar on each item's correctness (reported, not used in decisions, `docs/preregistration/E2.md`; one seed):
+    - F1's functions, against `unixcoder`: `fixpoint` only right on 151, `unixcoder` only on 98, p 0.00094; against
+      `traced`: 148 and 106, p 0.00996.
+    - P-C's pairs, against `unixcoder`: 3 and 2, p 1.0; against `traced`: 3 and 5, p 0.727.
+  - No bootstrap difference is significant. McNemar on F1's functions is below 0.05 against both baselines, but it
+    tests per-function correctness (accuracy), not F1, ignores the spread across seeds, and is not a decision test.
+  - These results are exploratory, as `docs/decisions/2026-12-25-primevul-precision.md` (rule 7) requires (bf16), and
+    with one seed the spread across seeds is unknown, so no comparison is drawn before seeds 42 and 43. `mlm`'s run, the seed's fourth, still waits for its rate and the 2027-01-04 grant.
