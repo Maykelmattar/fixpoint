@@ -80,3 +80,8 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   `ARM=pdbert` in `pretrain_job.sh`, the `fixpoint-p3-encoder-deps` data set, `select_lr.py pdbert`.
   Registered before any fine-tuning result of `fixpoint`, `mlm` or `pdbert`; it runs with the second version, after
   E2's results, as the 2026-12-24 decision schedules, and is reported then.
+- 2026-12-27: dependence labels on the whole corpus (PR pdg-corpus): the plugin ran on all 121,192 programs, with no
+  timeout and no failure. `encoder_data.py --pdg-root` rebuilt E2's files, and `scripts/p3/check_deps_rows.py` found
+  them equal to E2's row for row, apart from the four dependence fields. The coverage condition holds at 88.3% (94,267
+  of 106,732 kept training programs; `pair_coverage.py`). Recorded in E2 Amendment 4 and the PDG probe record. The
+  data is not uploaded yet; `upload_data.sh <dir> deps` does it before the first `pdbert` run.
