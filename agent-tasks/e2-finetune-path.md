@@ -36,3 +36,9 @@ Have everything that follows E2's four pretraining runs ready before they start.
   - `TracedModelForCoverage` and `TracedForValue` loaded it. Only the pretraining heads were unused, and only the
     new classifier started fresh.
   - Both tasks trained and wrote result.json: 64 examples per split, one epoch.
+- **Decision rule as code** (2026-12-27, before any decision-task result): `scripts/p3/decide.py` takes
+  `compare.py`'s outputs of `fixpoint` against `mlm`, `unixcoder`, `traced` and optionally `pdbert`, four per
+  comparison. It applies Holm over each comparison's four tasks and reads off E2.md's "Decision rule" and Amendment
+  4: beats, matches or loses per task, and E2, E3, the encoder criterion, the M3 decision point and "beyond
+  dependencies". A comparison left out decides nothing that needs it; an incomplete one is refused.
+  CPU tests: `tests/test_p3_decide.py`.
