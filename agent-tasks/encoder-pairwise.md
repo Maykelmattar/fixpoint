@@ -84,4 +84,5 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   timeout and no failure. `encoder_data.py --pdg-root` rebuilt E2's files, and `scripts/p3/check_deps_rows.py` found
   them equal to E2's row for row, apart from the four dependence fields. The coverage condition holds at 88.3% (94,267
   of 106,732 kept training programs; `pair_coverage.py`). Recorded in E2 Amendment 4 and the PDG probe record. The
-  data is not uploaded yet; `upload_data.sh <dir> deps` does it before the first `pdbert` run.
+  data is uploaded as the private Kaggle dataset `fixpoint-p3-encoder-deps` (2026-12-27; its three files' sizes
+  match the local ones).

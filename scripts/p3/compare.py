@@ -12,18 +12,24 @@ items for both arms. Each resample recomputes every run's metric, then each arm'
 - poj104: MAP@R over queries, each query's average precision against the fixed candidate pool
   (predictions.jsonl, with --answers test_answers.jsonl);
 - full_path, branch_f1 (coverage runs) and full_exec, var_acc (value runs): execution estimation, over test
-  problems, each with all its examples (test_predictions.jsonl), because one problem's examples are correlated.
+  problems, each with all its examples (test_predictions.jsonl), because one problem's examples are correlated;
+- primevul_f1: PrimeVul's F1 over the test functions (predictions_test.jsonl);
+- primevul_pc: PrimeVul's pairwise correct (P-C) over the paired test's pairs (predictions_paired.jsonl), each pair
+  checked and oriented by the authors' scorer (code-bench/benchmarks/primevul/score.py). PrimeVul is E2's secondary
+  benchmark with its own unadjusted test, so --family defaults to 1 for these two (4 for the others).
 
 Output (JSON on stdout): the seed means, Δ, the two-sided bootstrap p = min(1, 2·min(P(Δ* ≤ 0), P(Δ* ≥ 0))),
 percentile intervals at 95% and at the Bonferroni level 1 − 0.05/m (--family m: 4 for the decision tasks, 2 for
 the two execution-estimation metrics of E2's Amendment 1), the 2.5th percentile of Δ* (the one-sided
 97.5% bound of E25's non-inferiority test, with the verdict when --margin is given), and, for the function-level
-classification tasks, exact two-sided McNemar tests per seed (reported, not used in decisions).
+classification tasks and PrimeVul's pairs, exact two-sided McNemar tests per seed on each item's correctness
+(reported, not used in decisions).
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -33,8 +39,10 @@ from pathlib import Path
 import numpy as np
 
 TASKS = {"devign": "acc", "d2a": "acc", "reveal": "f1", "reveal-full": "f1", "poj104": "map",
-         "full_path": "full", "full_exec": "full", "branch_f1": "f1", "var_acc": "ratio"}
+         "full_path": "full", "full_exec": "full", "branch_f1": "f1", "var_acc": "ratio",
+         "primevul_f1": "f1", "primevul_pc": "acc"}
 EXEC = {"full_path", "full_exec", "branch_f1", "var_acc"}
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def metric(kind: str, sums: np.ndarray) -> np.ndarray:
@@ -56,6 +64,27 @@ def function_stats(run: Path, kind: str) -> tuple[np.ndarray, np.ndarray, np.nda
     else:
         stats = np.stack([(pred == 1) & (label == 1), (pred == 1) & (label == 0), (pred == 0) & (label == 1)], axis=1)
     return stats.astype(float), label, pred == label
+
+
+def primevul_stats(run: Path, task: str) -> tuple[np.ndarray, list, np.ndarray]:
+    """PrimeVul items: test functions (primevul_f1) or pairs of the paired test (primevul_pc). Returns the statistics,
+    the items' keys (to check that runs are paired) and each item's correctness."""
+    spec = importlib.util.spec_from_file_location("primevul_score", ROOT / "code-bench/benchmarks/primevul/score.py")
+    score = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(score)
+    if task == "primevul_f1":
+        rows = [json.loads(line) for line in (run / "predictions_test.jsonl").read_text().splitlines()]
+        pred = np.array([int(r["pred"]) for r in rows])
+        label = np.array([int(r["target"]) for r in rows])
+        stats = np.stack([(pred == 1) & (label == 1), (pred == 1) & (label == 0), (pred == 0) & (label == 1)], axis=1)
+        return stats.astype(float), [[r["idx"], int(r["target"])] for r in rows], pred == label
+    rows = [json.loads(line) for line in (run / "predictions_paired.jsonl").read_text().splitlines()]
+    pairs, keys = score.select_pairs(rows, None)  # every pair, validated as the scorer does
+    scored = run / "score.json"
+    if scored.exists() and json.loads(scored.read_text())["n_paired"] != len(keys):
+        raise ValueError(f"{run}: score.json was scored on a subset of the pairs (PAIRS), not the paired test")
+    right = np.array([score.pairwise_metrics(pairs[i:i + 2])["P-C"] == 1.0 for i in range(0, len(pairs), 2)])
+    return np.stack([right, np.ones(len(right))], axis=1).astype(float), keys, right
 
 
 def query_stats(run: Path, answers: dict[str, list[str]], keys: list[str]) -> np.ndarray:
@@ -157,14 +186,16 @@ def compare(task: str, a: list[Path], b: list[Path], answers: Path | None = None
         stats = [[query_stats(run, gold, keys) for run in arm] for arm in (a, b)]
         items = {"unit": "query", "n": len(keys)}
     else:
-        loaded = [[function_stats(run, kind) for run in arm] for arm in (a, b)]
+        load = (lambda run: primevul_stats(run, task)) if task.startswith("primevul") else (
+            lambda run: function_stats(run, kind))
+        loaded = [[load(run) for run in arm] for arm in (a, b)]
         labels = loaded[0][0][1]
         for arm, runs in zip(loaded, (a, b)):
             for (_, lab, _), run in zip(arm, runs):
                 if len(lab) != len(labels) or not np.array_equal(lab, labels):
-                    raise ValueError(f"{run}: test labels differ from {a[0]}; the arms are not paired")
+                    raise ValueError(f"{run}: test items differ from {a[0]}; the arms are not paired")
         stats = [[s for s, _, _ in arm] for arm in loaded]
-        items = {"unit": "function", "n": len(labels)}
+        items = {"unit": "pair" if task == "primevul_pc" else "function", "n": len(labels)}
         right = []
         for arm, runs in zip(loaded, (a, b)):
             by_seed = {}
@@ -228,10 +259,12 @@ def main() -> None:
     parser.add_argument("--margin", type=float, help="non-inferiority margin in points (E25)")
     parser.add_argument("--resamples", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--family", type=int, default=4, help="Bonferroni family size for the second interval")
+    parser.add_argument("--family", type=int, help="Bonferroni family size for the second interval (default: 1 for "
+                        "PrimeVul, else 4)")
     args = parser.parse_args()
+    family = args.family or (1 if args.task.startswith("primevul") else 4)
     print(json.dumps(compare(args.task, args.a, args.b, args.answers, args.margin, args.resamples, args.seed,
-                             args.family), indent=2))
+                             family), indent=2))
 
 
 if __name__ == "__main__":
