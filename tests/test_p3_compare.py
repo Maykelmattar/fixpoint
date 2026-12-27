@@ -152,3 +152,11 @@ def test_primevul_refuses_unpaired_or_invalid_runs(tmp_path) -> None:
     c = primevul_run(tmp_path / "c", [(1, 1), (0, 0)], [(1, 1, 1, 0)])  # a pair without a patched function
     with pytest.raises(ValueError, match="labels must be"):
         compare.compare("primevul_pc", [a], [c], resamples=10)
+    d = primevul_run(tmp_path / "d", [(1, 1), (0, 0)], [(1, 1, 0, 0)])
+    rows = (d / "predictions_paired.jsonl").read_text().replace('"idx": 100', '"idx": 7')
+    (d / "predictions_paired.jsonl").write_text(rows)  # the same labels, another pair
+    with pytest.raises(ValueError, match="not paired"):
+        compare.compare("primevul_pc", [a], [d], resamples=10)
+    (a / "score.json").write_text(json.dumps({"n_paired": 0}))  # scored with PAIRS on a subset
+    with pytest.raises(ValueError, match="subset"):
+        compare.compare("primevul_pc", [a], [a], resamples=10)

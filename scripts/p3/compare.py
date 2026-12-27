@@ -16,13 +16,14 @@ items for both arms. Each resample recomputes every run's metric, then each arm'
 - primevul_f1: PrimeVul's F1 over the test functions (predictions_test.jsonl);
 - primevul_pc: PrimeVul's pairwise correct (P-C) over the paired test's pairs (predictions_paired.jsonl), each pair
   checked and oriented by the authors' scorer (code-bench/benchmarks/primevul/score.py). PrimeVul is E2's secondary
-  benchmark with its own unadjusted test: pass --family 1.
+  benchmark with its own unadjusted test, so --family defaults to 1 for these two (4 for the others).
 
 Output (JSON on stdout): the seed means, Δ, the two-sided bootstrap p = min(1, 2·min(P(Δ* ≤ 0), P(Δ* ≥ 0))),
 percentile intervals at 95% and at the Bonferroni level 1 − 0.05/m (--family m: 4 for the decision tasks, 2 for
 the two execution-estimation metrics of E2's Amendment 1), the 2.5th percentile of Δ* (the one-sided
 97.5% bound of E25's non-inferiority test, with the verdict when --margin is given), and, for the function-level
-classification tasks and PrimeVul's pairs, exact two-sided McNemar tests per seed (reported, not used in decisions).
+classification tasks and PrimeVul's pairs, exact two-sided McNemar tests per seed on each item's correctness
+(reported, not used in decisions).
 """
 
 from __future__ import annotations
@@ -79,6 +80,9 @@ def primevul_stats(run: Path, task: str) -> tuple[np.ndarray, list, np.ndarray]:
         return stats.astype(float), [[r["idx"], int(r["target"])] for r in rows], pred == label
     rows = [json.loads(line) for line in (run / "predictions_paired.jsonl").read_text().splitlines()]
     pairs, keys = score.select_pairs(rows, None)  # every pair, validated as the scorer does
+    scored = run / "score.json"
+    if scored.exists() and json.loads(scored.read_text())["n_paired"] != len(keys):
+        raise ValueError(f"{run}: score.json was scored on a subset of the pairs (PAIRS), not the paired test")
     right = np.array([score.pairwise_metrics(pairs[i:i + 2])["P-C"] == 1.0 for i in range(0, len(pairs), 2)])
     return np.stack([right, np.ones(len(right))], axis=1).astype(float), keys, right
 
@@ -255,10 +259,12 @@ def main() -> None:
     parser.add_argument("--margin", type=float, help="non-inferiority margin in points (E25)")
     parser.add_argument("--resamples", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--family", type=int, default=4, help="Bonferroni family size for the second interval")
+    parser.add_argument("--family", type=int, help="Bonferroni family size for the second interval (default: 1 for "
+                        "PrimeVul, else 4)")
     args = parser.parse_args()
+    family = args.family or (1 if args.task.startswith("primevul") else 4)
     print(json.dumps(compare(args.task, args.a, args.b, args.answers, args.margin, args.resamples, args.seed,
-                             args.family), indent=2))
+                             family), indent=2))
 
 
 if __name__ == "__main__":
