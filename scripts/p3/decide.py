@@ -14,8 +14,10 @@ poj104, devign, reveal and d2a. Holm's adjustment runs over the four tasks of ea
 - "beyond dependencies" (Amendment 4) is supported if `fixpoint` beats `pdbert` on at least 3 of the 4. Without all
   four `pdbert` comparisons the claim is not made: leave --pdbert out, and the verdict is null.
 
-A comparison left out decides nothing that needs it (null). One given without exactly the four tasks is refused.
-Prints JSON.
+Every comparison needs the four tasks, each with E2's three fine-tuning seeds (42, 43, 44) on both arms, read from the
+run folders' names as compare.py does. One with a task or a run missing is refused. Leave it out instead, and it
+decides nothing that needs it (null); for `pdbert` that is Amendment 4's "the claim is not made". Prints JSON, with
+each task's runs, so the verdict can be traced to them.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import json
 from pathlib import Path
 
 DECISION_TASKS = ("poj104", "devign", "reveal", "d2a")
+SEEDS = {42, 43, 44}  # E2.md, "Seeds"
 spec = importlib.util.spec_from_file_location("compare", Path(__file__).resolve().parent / "compare.py")
 compare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compare)
@@ -36,12 +39,20 @@ def outcomes(results: list[dict]) -> dict:
     tasks = [r["task"] for r in results]
     if sorted(tasks) != sorted(DECISION_TASKS):
         raise ValueError(f"need one result for each of {', '.join(DECISION_TASKS)}, got {', '.join(tasks)}")
+    for result in results:
+        for arm in ("a", "b"):
+            runs = result[arm]["runs"]
+            seeds = sorted(compare.seed_of(Path(run), i) for i, run in enumerate(runs))
+            if seeds != sorted(SEEDS):
+                raise ValueError(f"{result['task']}: arm {arm} has seeds {seeds}, not {sorted(SEEDS)}; a run is "
+                                 "missing or repeated, so this comparison decides nothing (leave it out)")
     rows = {}
     for result, adjusted in zip(results, compare.holm([r["p"] for r in results])):
         outcome = "matches"
         if adjusted["reject"]:
             outcome = "beats" if result["delta"] > 0 else "loses" if result["delta"] < 0 else "matches"
-        rows[result["task"]] = {"delta": result["delta"], **adjusted, "outcome": outcome}
+        rows[result["task"]] = {"delta": result["delta"], **adjusted, "outcome": outcome,
+                                "runs": {"a": result["a"]["runs"], "b": result["b"]["runs"]}}
     counts = {k: sum(r["outcome"] == k for r in rows.values()) for k in ("beats", "matches", "loses")}
     return {"tasks": rows, **counts}
 
@@ -53,7 +64,7 @@ def decide(comparisons: dict[str, list[dict] | None]) -> dict:
     e3 = None if traced is None else traced["beats"] + traced["matches"] >= 3
     out["verdicts"] = {
         "E2_supported": e2,
-        "E2_negative": None if mlm is None else mlm["beats"] <= 2,
+        "E2_negative": None if mlm is None else mlm["beats"] <= 2,  # the same condition as the M3 decision point
         "E3_supported": e3,
         "E3_negative": None if traced is None else traced["loses"] >= 2,
         "encoder_success": None if e2 is None or e3 is None else e2 and e3,

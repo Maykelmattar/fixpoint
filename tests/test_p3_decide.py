@@ -13,9 +13,14 @@ spec.loader.exec_module(decide)
 TASKS = decide.DECISION_TASKS
 
 
+def runs(arm, task, seeds=(42, 43, 44)):
+    return {"runs": [f"runs/{arm}/{task}/{task}-seed{s}" for s in seeds]}
+
+
 def results(*pairs):
-    """(delta, p) per decision task, in TASKS order."""
-    return [{"task": t, "delta": d, "p": p} for t, (d, p) in zip(TASKS, pairs)]
+    """(delta, p) per decision task, in TASKS order, with all three seeds on both arms."""
+    return [{"task": t, "delta": d, "p": p, "a": runs("fixpoint", t), "b": runs("other", t)}
+            for t, (d, p) in zip(TASKS, pairs)]
 
 
 WIN, LOSS, TIE = (1.0, 0.001), (-1.0, 0.001), (0.5, 0.5)
@@ -48,4 +53,18 @@ def test_missing_comparisons_decide_nothing_and_incomplete_ones_are_refused():
     with pytest.raises(ValueError, match="need one result for each"):
         decide.outcomes(results(WIN, WIN, WIN))
     with pytest.raises(ValueError, match="need one result for each"):
-        decide.outcomes(results(WIN, WIN, WIN) + [{"task": "devign", "delta": 1.0, "p": 0.001}])
+        decide.outcomes(results(WIN, WIN, WIN) + results(WIN)[:1])
+
+
+@pytest.mark.parametrize("seeds", [(42, 43), (42, 42, 43), (42, 43, 45), ()])
+def test_a_missing_or_repeated_seed_is_refused(seeds):
+    partial = results(WIN, WIN, WIN, WIN)
+    partial[1]["b"] = runs("pdbert", "devign", seeds)
+    with pytest.raises(ValueError, match="decides nothing"):
+        decide.outcomes(partial)
+
+
+def test_a_zero_difference_matches_even_if_rejected():
+    out = decide.outcomes(results((0.0, 0.0001), WIN, WIN, WIN))
+    assert out["tasks"]["poj104"]["reject"] and out["tasks"]["poj104"]["outcome"] == "matches"
+    assert out["tasks"]["devign"]["runs"]["a"][0] == "runs/fixpoint/devign/devign-seed42"
