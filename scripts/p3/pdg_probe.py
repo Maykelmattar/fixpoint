@@ -2,6 +2,7 @@
 """Measure the dependence plugin (frama_c/pdg) on a sample of the Phase 2 programs: coverage and cost.
 
     scripts/p3/pdg_probe.py --corpus data/p2/codenet --n 200 --jobs 3 --out <dir>
+    scripts/p3/pdg_probe.py --corpus data/p2/codenet --all --jobs 3 --out data/p3/pdg   # the labels' corpus run
 
 Each program is analysed as Phase 2 analysed it (`fixpoint.frama_c.run_eva`'s parsing options, -rte, then Eva with
 the spec's options), with Frama-C's PDG dumped by frama_c/pdg instead of the Phase 2 facts. Only statements of the
@@ -56,6 +57,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=Path, required=True, help="the Phase 2 corpus (specs/ and facts/)")
     parser.add_argument("--n", type=int, default=200)
+    parser.add_argument("--all", action="store_true", help="every program with facts, not a sample of --n")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=120)  # Phase 2's (configs/p2_codenet.yaml)
     parser.add_argument("--seed", type=int, default=0)
@@ -63,7 +65,7 @@ def main() -> None:
     args = parser.parse_args()
     # Programs whose Phase 2 Eva run produced facts, so the sample is of the corpus the encoder data comes from.
     done = sorted(p.parent for p in (args.corpus / "facts").glob("*/*/facts.jsonl"))
-    sample = random.Random(args.seed).sample(done, args.n)
+    sample = done if args.all else random.Random(args.seed).sample(done, args.n)
     results = []
     with concurrent.futures.ProcessPoolExecutor(args.jobs) as pool:
         futures = [pool.submit(run, str(args.corpus / "specs" / d.parent.name / f"{d.name}.yaml"),
