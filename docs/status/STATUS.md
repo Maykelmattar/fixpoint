@@ -1,33 +1,66 @@
-# Status (2026-12-24)
+# Status (2026-12-29)
 
 ## Where we stand
 
-- **M2 (data at scale) is done:** PRs 33 to 46, except 40 (plan-on-top), 42 (M1 on Kaggle) and 43 (E2/E3 pre-registration). They cover the soundness check (E1), decontamination, the CodeNet Eva corpus, MOPSA as a second analyzer, the balanced LLM tasks, and the encoder pretraining data (117,026 programs).
-- **M1 (reproduction) is running on Kaggle's free T4 quota:** 34 of the encoder matrix's runs are recorded in `docs/reproductions.yaml`. The remaining seeds wait for GPU time (Kaggle's weekly quota). Execution estimation, missing from TRACED's release, has been regenerated (PR 47): test 6,552, valid 1,117 and train 15,197 examples, uploaded as a private Kaggle dataset.
-- **M3 (encoder study) is prepared:** E2 and E3 are pre-registered (PR 43) and E25's encoder part is too (PR 48). The pretraining scripts are probed on Kaggle's two-GPU launch. The paired-bootstrap analysis is merged (PR 50). Pretraining (E2's four runs) comes first: on a Colab A100 from the owner's Google AI Pro plan (E2 Amendment 2, PR 51), or on Kaggle when its quota resets. PR 51 also fixed a schedule bug before any run: on two GPUs the learning rate reached 0 at step 595 of 1,190. The execution-estimation pipeline passed a Kaggle CPU smoke run (`agent-tasks/colab-pretrain.md`).
-- **Reproduction gaps at the current seed counts:** ReVeal is 1.8 to 10.5 points below the paper for all four models, and the full-train diagnostic does not close it. On POJ-104, TRACED is 4.1 below the paper and CodeBERT and GraphCodeBERT about 3 above. They need explanations once the three seeds are in.
-- **Compute:** only free tiers and the owner's existing subscription are used: Kaggle T4 x2 (about 30 h a week), the Colab compute units Google AI Pro includes, and this laptop's CPU. No cluster run and no RL step yet (M0's gate).
+- **M2 (data at scale) is done.** On 2026-12-29 the CodeNet question set was rebuilt with the `type_bound` rule as
+  `data/p2/tasks-v2`: `loop_bound` went from 21,674 to 18,319 tasks, and the other families are unchanged (PR 83).
+  Dependence labels cover 88.3% of training programs, which meets E2 Amendment 4's condition for the PDBERT-style arm
+  (PR 77).
+- **M1 (reproduction):** `docs/reproductions.yaml` has 20 rows. Twelve encoder-matrix runs are missing and planned
+  for Kaggle from the 2027-01-02 reset (`agent-tasks/e2-finetune-path.md`, PR 80). Nine rows are outside tolerance,
+  and ReVeal is low for all four models.
+- **M3 (encoder study) is running.**
+  - Pretraining: three of E2's four runs are done, and `fixpoint`'s rate is 5e-5. `mlm` at 5e-5 waits for the Kaggle
+    reset. Fine-tuning has not started.
+  - PrimeVul at seed 123456, exploratory under bf16, F1: `fixpoint` 20.95, `unixcoder` 19.70, `traced` 19.11. No
+    bootstrap difference is significant (PRs 78 and 81).
+  - E2's decision rule (`scripts/p3/decide.py`, PR 79) is written before any result.
+- **M5 (LLM study) is reduced by the owner's decision of 2026-12-29** (`docs/decisions/2026-12-29-llm-compute.md`).
+  It is now one Qwen3-1.7B pilot on a Colab A100: K4-llm Amendment 1, a one-GPU TRL trainer, a notebook, and the
+  registered analysis (PRs 82, 83 and 85). It has not run.
+- **Compute (free tiers only):**
+  - Kaggle has about 28.6 of 30 h used this week and resets 2027-01-02.
+  - Colab had 8.08 units on 2026-12-29, and the next grant comes 2027-01-04.
+  - A PrimeVul run costs about 59 units in practice, so PrimeVul's remaining 9 runs end with the March grant (PR 84).
 
 ## Drift
 
-- **red, protocol: protected files changed without the `human-approved` label.**
-  - PRs merged 2026-12-19 and 12-20: setup/multi-agent (PR 1), codex/m1-primevul (21), codex/m1-encoder-matrix (23), codex/m1-semcoder-harness (27), gemini/reval-harness (29) and gemini/cruxeval-x-harness (30).
-  - PRs merged 2026-12-23 and 12-24: claude/p2-meaningful-questions (39, `configs/protected_data.yaml`), claude/p3-exec-estimation (47, `configs/protected_data.yaml`, `docs/preregistration/E2.md`) and claude/colab-pretrain (51, `docs/preregistration/E2.md`, `E25.md`).
-  - Cause: none of them carries the label, which agents never add. The first six predate the owner's delegation of approvals to Claude plus an independent reviewer agent (2026-12-23, "dont wait for my approval judge it yourself or a different agent and continue"); 47 and 51 were approved under it; 39 merged the same day.
-  - Fix: the owner adds `human-approved` to the PRs they accept, or confirms the delegation and reads these items as recorded rather than unapproved. Review records are in `reviews/<agent>__<slug>/`.
-- **red, data: K4-encoder and K4-llm arms, and `training/rl.toml` and `training/local.toml`, have no decontamination log.**
-  - Cause: these configs predate the Phase 2 decontamination (PR 34), and the K4 pilots never ran. There are six items: four K4 arms and the two training configs.
-  - Fix: write the logs with `scripts/p2` decontamination before any K4 or RL run. The encoder pretraining data already excludes every evaluation set.
-- **amber, reproduction: nine rows outside tolerance.**
-  - Rows: traced/unixcoder D2A, all four ReVeal rows, and traced/codebert/graphcodebert POJ-104.
+- **red, protocol: protected files changed without the `human-approved` label.** 14 merged PRs:
+  - setup/multi-agent;
+  - codex/m1-primevul, codex/m1-encoder-matrix and codex/m1-semcoder-harness;
+  - gemini/reval-harness and gemini/cruxeval-x-harness;
+  - claude/p2-meaningful-questions, p3-exec-estimation, colab-pretrain, primevul-probe, primevul-precision,
+    pdbert-arm, pdg-corpus and llm-pilot.
+  - Cause: agents never add the label. The owner delegated approvals on 2026-12-23 ("dont wait for my approval judge
+    it yourself or a different agent and continue"). Since then each such PR was approved by an independent Claude
+    reviewer (`reviews/<agent>__<slug>/`). The Codex, Gemini and setup PRs predate the delegation.
+  - Fix: the owner adds `human-approved` to the PRs they accept, or confirms the delegation, so these items read as
+    recorded rather than unapproved.
+- **red, data: no decontamination log for six arms or configs.** They are K4-encoder `fixpoint` and `mlm`, K4-llm
+  `fixpoint` and `shuffled`, `training/rl.toml` and `training/local.toml`.
+  - Cause: `experiments/K4-*/base.yaml` points at `configs/k4/decontamination.log`, which does not exist, and the
+    training configs predate Phase 2's decontamination.
+  - K4-llm's runs no longer use that manifest. Amendment 1 trains on a sample of the decontaminated CodeNet set, whose
+    log is `data/p2/decontam/decontamination.log` (not committed).
+  - Fix: point K4-llm's config at a committed record of that log before its run. Write logs for K4-encoder and the
+    training configs before any run of theirs.
+- **amber, reproduction: nine rows outside tolerance.** They are traced/unixcoder D2A, all four ReVeal rows, and
+  traced/codebert/graphcodebert POJ-104.
   - Cause: one or two seeds so far; ±1 is the band until three seeds (PR 49).
-  - Fix: run the remaining M1 seeds (`scripts/kaggle/plan.py`), then explain each miss that remains, as PLAN's exit gate requires.
-- **amber, scope: drop-codex had no plan sections.** It is a tooling PR from 2026-12-19, and no fix is needed.
+  - Fix: the twelve missing M1 runs from the 2027-01-02 reset, then explain each miss that remains.
+- **amber, scope: claude/k4-analysis (PR 85) has no `agent-tasks/k4-analysis.md`.** Its progress is logged in
+  `agent-tasks/llm-pilot.md`, the task it belongs to. Fix: none needed, or a pointer task file.
+- **amber, scope: drop-codex has no plan sections.** It is a tooling PR from 2026-12-19, and no fix is needed.
 
 ## Decisions waiting for the human
 
 1. **The protocol items above:** add `human-approved` to the PRs you accept, or confirm the standing delegation.
-2. **Colab runs:** the owner runs `notebooks/colab_pretrain.ipynb`, the probe first, then the four runs at the commit Claude pins after the probe.
+2. **Kaggle from 2027-01-02:** push `mlm` at 5e-5 and the two M1 sessions, with the commands in
+   `agent-tasks/e2-finetune-path.md`.
+3. **Colab from 2027-01-04:**
+   - `mlm`'s PrimeVul run at seed 123456, once its rate is selected, then seed 42's runs, three per grant.
+   - The LLM pilot (`notebooks/colab_llm_pilot.ipynb`, about 10 to 13 units, estimated) fits after January's three
+     runs.
 
 ## Work split
 
@@ -36,5 +69,5 @@
   - implements every task since then;
   - a fresh Claude reviewer subagent reviews each PR, and blocking findings are fixed and re-checked before merge;
   - pre-registrations and methodology are approved the same way, under the owner's delegation.
-- **Tasks in `agent-tasks/`:** Claude 20 done and 1 in progress, Gemini 11 done, Codex 9 done.
+- **Tasks in `agent-tasks/`:** Claude 28 done, 4 in progress and 1 to do; Gemini 11 done; Codex 9 done.
 - **Why Claude implements far more than 15%:** both other agents are unavailable.
