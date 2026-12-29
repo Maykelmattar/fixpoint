@@ -368,3 +368,18 @@ def generate(
     for i, item in enumerate(tasks):
         item["id"] = f"{item['target']}:{item['family']}:{i}"
     return tasks
+
+
+def shuffled_answers(rows: list[dict], seed: int) -> list[dict]:
+    """The format control's reward targets: answers permuted within each family, seeded.
+
+    Prompt order, task ids and each family's answer frequencies are kept. Every family has one answer format, so a
+    permuted answer still has its task's format.
+    """
+    answers = defaultdict(list)
+    for row in rows:
+        answers[row["family"]].append(row["answer"])
+    rng = random.Random(seed)
+    for values in answers.values():
+        rng.shuffle(values)
+    return [dict(row, answer=answers[row["family"]].pop()) for row in rows]

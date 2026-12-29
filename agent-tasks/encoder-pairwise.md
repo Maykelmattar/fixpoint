@@ -86,3 +86,6 @@ The same dependence labels feed the PDBERT-style arm (`docs/decisions/2026-12-19
   of 106,732 kept training programs; `pair_coverage.py`). Recorded in E2 Amendment 4 and the PDG probe record. The
   data is uploaded as the private Kaggle dataset `fixpoint-p3-encoder-deps` (2026-12-27; its three files' sizes
   match the local ones).
+- 2026-12-29: CodeNet question set rebuilt with the `type_bound` rule (`data/p2/tasks-v2`, recorded in
+  `docs/decisions/2026-12-25-loop-bound-type-bounds.md`): `loop_bound` falls from 21,674 to 18,319 tasks, the other
+  families are unchanged. It replaces `data/p2/tasks` for every use.
