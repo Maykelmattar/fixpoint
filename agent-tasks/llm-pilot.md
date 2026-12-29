@@ -37,7 +37,10 @@ owner runs it on Colab, and the result is analysed as K4-llm registers.
 - 2026-12-29: the registered analysis, `scripts/llm/k4_analysis.py` (PR k4-analysis), before any run.
   - It applies K4-llm's metric, paired bootstrap, sign-flip tests with Holm's correction, and decision rule (pipeline
     failure, signal, inconclusive, no signal).
-  - Its diagnostics: per-family means, always-majority score, answer tags, truncation, tokens, GPU hours.
+  - It counts differences within 1e-12 of zero as zero, since graded scores make equal means float noise. A reply that
+    ends in a runtime error is a pipeline failure. The evaluation set is pinned by sha256.
+  - Its diagnostics: per-family means, always-majority score, answer tags, failures (no answer parsed), truncation,
+    tokens, per-item improvements, ties and regressions, GPU hours (the last attempt's only).
   - Tests use synthetic runs.
   - On `tasks/eval.jsonl` the always-majority score is 0.735, from the set's natural skew (reachability 0.98,
     runtime_error 0.96). It is a diagnostic only, and it bounds what a mean score alone shows.

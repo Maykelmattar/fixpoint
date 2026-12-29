@@ -9,16 +9,20 @@
     mean difference.
   - Each gets a two-sided paired sign-flip test (10,000 draws, seed 42, plus-one correction), with Holm's correction
     across the two.
-- Decision rule:
-  - "pipeline failure": a run did not complete ten updates, or a policy missed an evaluation id.
+- Decision rule (differences within 1e-12 of zero count as zero: graded scores make equal means float noise):
+  - "pipeline failure": a run did not complete ten updates, a policy missed an evaluation id, or a reply ended in a
+    runtime error (a finish reason other than "stop" or "length").
   - "signal": both point differences are strictly above zero and neither interval contains zero.
   - "inconclusive": both point differences are above zero but an interval contains zero.
   - "no signal": either difference is at or below zero.
-- Diagnostics: per-family means, the always-majority score, answer-tag rate, truncation, mean reply tokens, and GPU
-  hours from `job.log`.
+- Diagnostics: per-family means, the always-majority score, answer-tag rate, failures (no answer parsed), truncation,
+  mean reply tokens, per-item improvements, ties and regressions, and GPU hours from `job.log` (the last attempt's
+  only: an out-of-memory retry deletes the earlier log).
+- The evaluation set must be the registered `tasks/eval.jsonl` (564 tasks, sha256 below).
 """
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -34,6 +38,9 @@ from fixpoint.scoring import gold_reply, score  # noqa: E402
 POLICIES = {"v0": "eval-v0.jsonl", "fixpoint": "eval-fixpoint-v10.jsonl", "shuffled": "eval-shuffled-v10.jsonl"}
 COMPARISONS = (("fixpoint", "shuffled"), ("fixpoint", "v0"))
 STEPS = 10
+EVAL_SHA256 = "c904c59da2a1037a39363081c94e815e430d1f0cef1d81ea35404487184a0d6f"
+FINISHED = {"stop", "length"}
+TOL = 1e-12
 DRAWS = 10_000
 SEED = 42
 
@@ -55,6 +62,8 @@ def load_policy(path: Path, ids: list[str]) -> tuple[dict[str, dict], list[str]]
         problems.append(f"{path.name}: {len(unknown)} ids not in the evaluation set")
     if missing := [i for i in ids if i not in by_id]:
         problems.append(f"{path.name}: {len(missing)} evaluation ids missing")
+    if errors := [r["id"] for r in rows if r.get("finish") not in FINISHED]:
+        problems.append(f"{path.name}: {len(errors)} replies ended in a runtime error")
     return by_id, problems
 
 
@@ -80,7 +89,7 @@ def bootstrap(diffs: list[float], draws: int = DRAWS, seed: int = SEED) -> tuple
 def sign_flip(diffs: list[float], draws: int = DRAWS, seed: int = SEED) -> float:
     """Two-sided paired sign-flip p-value for a mean difference of zero, with the plus-one correction."""
     rng, observed = random.Random(seed), abs(mean(diffs))
-    hits = sum(abs(mean([d if rng.random() < 0.5 else -d for d in diffs])) >= observed - 1e-12 for _ in range(draws))
+    hits = sum(abs(mean([d if rng.random() < 0.5 else -d for d in diffs])) >= observed - TOL for _ in range(draws))
     return (1 + hits) / (1 + draws)
 
 
@@ -124,6 +133,7 @@ def diagnostics(rows: dict[str, dict], tasks: list[dict]) -> dict:
     return {"mean": mean([r["score"] for r in values]),
             "families": {f: mean(s) for f, s in sorted(families.items())},
             "tagged": mean([float(r["tagged"]) for r in values]),
+            "failures": mean([float(not r["answered"]) for r in values]),
             "truncated": mean([float(r["finish"] == "length") for r in values]),
             "tokens": mean([r["tokens"] for r in values])}
 
@@ -140,20 +150,23 @@ def analyse(run: Path, tasks: list[dict]) -> dict:
     problems += [f"{arm}: {n} of {STEPS} updates" for arm, n in steps.items() if n != STEPS]
     result = {"run": str(run), "tasks": len(ids), "updates": steps, "problems": problems,
               "always_majority": majority_scores(tasks), "gpu_hours": gpu_hours(run / "job.log")}
+    complete = [name for name, rows in policies.items() if set(rows) == set(ids)]
+    result["policies"] = {name: diagnostics(policies[name], tasks) for name in complete}
     if problems:
         result["decision"] = "pipeline failure"
         return result
-    result["policies"] = {name: diagnostics(rows, tasks) for name, rows in policies.items()}
     comparisons = []
     for a, b in COMPARISONS:
         diffs = [policies[a][i]["score"] - policies[b][i]["score"] for i in ids]
-        comparisons.append({"a": a, "b": b, "delta": mean(diffs), "ci95": bootstrap(diffs), "p": sign_flip(diffs)})
+        comparisons.append({"a": a, "b": b, "delta": mean(diffs), "ci95": bootstrap(diffs), "p": sign_flip(diffs),
+                            "improved": sum(d > TOL for d in diffs), "tied": sum(abs(d) <= TOL for d in diffs),
+                            "regressed": sum(d < -TOL for d in diffs)})
     for comparison, adjusted in zip(comparisons, holm([c["p"] for c in comparisons]), strict=True):
         comparison["p_holm"] = adjusted
     result["comparisons"] = comparisons
-    if any(c["delta"] <= 0 for c in comparisons):
+    if any(c["delta"] <= TOL for c in comparisons):
         result["decision"] = "no signal"
-    elif any(c["ci95"][0] <= 0 <= c["ci95"][1] for c in comparisons):
+    elif any(c["ci95"][0] <= TOL for c in comparisons):  # the upper bound is at least the positive point estimate's
         result["decision"] = "inconclusive"
     else:
         result["decision"] = "signal"
@@ -165,7 +178,10 @@ def main() -> None:
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--eval", type=Path, default=ROOT / "tasks/eval.jsonl")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--any-eval", action="store_true", help="skip the registered evaluation set's sha256 check")
     args = parser.parse_args()
+    if not args.any_eval and hashlib.sha256(args.eval.read_bytes()).hexdigest() != EVAL_SHA256:
+        raise SystemExit(f"{args.eval} is not the registered evaluation set (sha256 {EVAL_SHA256[:12]}...)")
     result = analyse(args.run, read_jsonl(args.eval))
     text = json.dumps(result, indent=2)
     if args.out:
