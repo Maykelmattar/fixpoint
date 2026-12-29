@@ -34,3 +34,10 @@ owner runs it on Colab, and the result is analysed as K4-llm registers.
   its tokens, finish reason and answer tags. The job builds its environment with uv, uses one recorded model
   snapshot, logs step times to `job.log` and peak memory to `memory.json`, and may lower the micro-batch after an
   out-of-memory failure.
+- 2026-12-29: the registered analysis, `scripts/llm/k4_analysis.py` (PR k4-analysis), before any run.
+  - It applies K4-llm's metric, paired bootstrap, sign-flip tests with Holm's correction, and decision rule (pipeline
+    failure, signal, inconclusive, no signal).
+  - Its diagnostics: per-family means, always-majority score, answer tags, truncation, tokens, GPU hours.
+  - Tests use synthetic runs.
+  - On `tasks/eval.jsonl` the always-majority score is 0.735, from the set's natural skew (reachability 0.98,
+    runtime_error 0.96). It is a diagnostic only, and it bounds what a mean score alone shows.
