@@ -3,7 +3,7 @@ id: llm-compute
 title: "LLM regime on the free tiers: what fits, and the owner's options"
 milestone: M5
 plan_sections: ["Compute and infrastructure", "Milestones and order of work"]
-experiments: [E7, E8, E9, E10, E22, E25]
+experiments: [E7, E8, E9, E10, E22, E23, E24, E25]
 agent: claude
 risk: low
 status: blocked
@@ -22,5 +22,5 @@ AI Pro, the laptop), record it, and give the owner the options. Docs only: no ru
 # Progress
 - 2026-12-29: recorded in `docs/decisions/2026-12-29-llm-compute.md`. prime-rl runs on neither free tier as set up
   (two GPUs needed; bf16 and FlashAttention 2 on Kaggle's T4s). Full fine-tuning at 7 to 8B fits no free GPU. One
-  1.7B RL run is estimated at about 50 to 400 Colab units, not measured. The Colab grants of January to early March
-  go to PrimeVul. Waits for the owner's choice.
+  1.7B RL run is estimated at about 25 to 380 Colab units for generation alone, not measured. PrimeVul's runs take
+  the December balance and the January and February grants. Waits for the owner's choice.
