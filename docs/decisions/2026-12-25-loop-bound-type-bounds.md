@@ -43,3 +43,26 @@ The results:
   per-family caps are recomputed.
 - **For the second encoder version's `loop_bound` label:** the distribution above is what a quantized label would
   see. The bound is still the Loop plugin's estimate (`certain: false`).
+
+## Rebuild (2026-12-29)
+
+The CodeNet question set was rebuilt with `scripts/p2/build_tasks.py` at main 7704fb8, on the same manifest
+(`data/p2/decontam/kept.jsonl`, sha256 `5a864a59…`), facts, soundness record, MOPSA root and options as the
+2026-12-24 build (`--jobs 3` instead of 16, which changes no output). The new set is `data/p2/tasks-v2`, not
+committed, and replaces `data/p2/tasks` for every use. The old set stays for comparison.
+
+| | `data/p2/tasks` (2026-12-24) | `data/p2/tasks-v2` |
+|---|---:|---:|
+| tasks | 3,263,794 | 3,260,439 |
+| `loop_bound` tasks | 21,674 | 18,319 |
+| `loop_bound` majority answer (share) | 2147483646 (10.1%) | 100 (6.1%) |
+| `loop_bound` dropped by `type_bound` | — | 3,375 |
+| `loop_bound` dropped by `constant_loop` | 33,196 | 33,176 |
+
+- **Only `loop_bound` changes.** The other six families have the same task counts.
+- **The 20 fewer `constant_loop` drops** are bounds `type_bound` now drops first.
+- **`runtime_error` is the same.** Its 1,431,590 tasks are the same questions with the same answers and certainty.
+  - In 4 tasks from 2 programs (`p00605/s892777846`, `p00544/s655593083`), the proof is now credited to Eva alone
+    instead of Eva and MOPSA.
+  - Cause: bffb114 ("a trailing { settles only when it opens a block"), merged 16 minutes after the old set was
+    built. The MOPSA results are unchanged (same file dates and the same counts in `build.json`).

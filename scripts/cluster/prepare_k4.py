@@ -2,26 +2,14 @@
 
 import json
 import os
-import random
 import subprocess
-from collections import defaultdict
 from importlib import import_module
 from pathlib import Path
 
+from fixpoint.tasks import shuffled_answers as shuffled
 from scripts.fairness.check_group import Report, check_manifest, load_config, read_config
 
 DATA = Path("runs/k4")
-
-
-def shuffled(rows: list[dict], seed: int) -> list[dict]:
-    """Permute reward targets only, preserving prompt order and per-family marginals."""
-    answers = defaultdict(list)
-    for row in rows:
-        answers[row["family"]].append(row["answer"])
-    rng = random.Random(seed)
-    for values in answers.values():
-        rng.shuffle(values)
-    return [dict(row, answer=answers[row["family"]].pop()) for row in rows]
 
 
 def training_files(manifest: Path) -> list[Path]:

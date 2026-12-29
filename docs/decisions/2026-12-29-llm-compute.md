@@ -1,6 +1,8 @@
 # The LLM regime on the free tiers: what fits
 
-Status: **proposed, waiting for the owner.** Nothing here changes a registered run. It records what the LLM regime
+Status: **decided 2026-12-29: option 1** (the owner: "Encoder + 1.7B pilot"). The encoder study is the paper's core,
+and the LLM regime is reduced to one Qwen3-1.7B pilot on a single Colab A100, registered before it runs. Nothing
+here changes a registered run. It records what the LLM regime
 (M5: E7 to E10, the same-base pairs, E25's LLM part, E22 to E24) would need, against the compute the project allows:
 Kaggle's free T4 x2 (about 30 h a week), the Colab units included in Google AI Pro (200 a month) and this laptop
 (T600, 4 GB). Paid compute, bought units and credits are excluded.

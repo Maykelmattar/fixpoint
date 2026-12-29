@@ -461,7 +461,7 @@ The existing stack is kept: Apptainer images on a Slurm cluster, code-bench envi
 | Fact extraction | CPU array jobs, analyzer image | Per-target timeout (currently 1 h); scale by adding targets, not time |
 | Encoder pretraining (125M) | A few GPUs for days, not weeks | Matches TRACED’s budget; read TRACED’s paper for its exact steps and hardware before fixing ours |
 | Encoder fine-tuning | 1 GPU per run, about 3 to 7 h per vulnerability run locally | 5 tasks × 4 arms × 3 seeds = 60 runs, plus ablations |
-| LLM SFT and RL | prime-rl needs at least 2 GPUs (vLLM plus trainer); 1.7B and 4B | Smoke run first (`training/smoke.toml`) |
+| LLM SFT and RL | prime-rl needs at least 2 GPUs (vLLM plus trainer); 1.7B and 4B. On the free tiers: `scripts/llm/grpo_pilot.py` (TRL GRPO, vLLM in the same process) on one A100 | Smoke run first (`training/smoke.toml`); the one-GPU pilot is smoke-run on CPU |
 | LLM evaluation | vLLM serving, 1 GPU per model for 1.7B and 4B | CRUXEval, REval, EvalPlus, LiveCodeBench are hours; SWE-bench is the expensive one |
 | SWE-bench | Docker for the official harness, or Singularity/Modal per code-bench README | Plan for 500 instances per arm only for the final comparisons |
 
@@ -480,7 +480,7 @@ The encoder regime comes first: it is cheap, directly comparable with TRACED, an
 3. **M2, data at scale (Phase 2).** CodeNet C and library extraction, decontamination, balancing, soundness spot check (E1). Gate: Phase 2 exit gate.
 4. **M3, encoder study.** Pretrain Fixpoint-UniXcoder and UniXcoder + MLM; run E2 and E3. **Decision point:** if Fixpoint does not beat UniXcoder + MLM, run E4 to E6 to find out why before any LLM work, and consider pivoting the paper to the analysis of why static facts do not transfer.
 5. **M4, encoder ablations, combined arm and behavior studies (E14, E16, E17 on the encoder).** E4 to E6, and TRACED + Fixpoint (E25).
-6. **M5, LLM study.** Ablations on Qwen3-1.7B with balanced tasks (E7 to E10), then the same-base comparisons with the released CodeI/O and SemCoder checkpoints at 7 to 8B, and Fixpoint on top of them (E25). Gate: Fixpoint beats the format control on CRUXEval or REval with a confidence interval excluding zero.
+6. **M5, LLM study.** Ablations on Qwen3-1.7B with balanced tasks (E7 to E10), then the same-base comparisons with the released CodeI/O and SemCoder checkpoints at 7 to 8B, and Fixpoint on top of them (E25). Gate: Fixpoint beats the format control on CRUXEval or REval with a confidence interval excluding zero. **On the free tiers (owner's decision, 2026-12-29, `docs/decisions/2026-12-29-llm-compute.md`):** M5 is reduced to the K4-llm pilot on one Colab A100 (its Amendment 1) and, if it shows a signal, one registered Qwen3-1.7B comparison of Fixpoint RL against the format control, reported as a pilot. The 7 to 8B same-base pairs and E25's LLM part need compute the project does not have.
 7. **M6, scale and real tasks.** E12 at 4B, then E11 (SWE-bench, PrimeVul) on the best arm, and E13.
 8. **M7, write-up.** Paper with all arms, controls, negative results and the released data card.
 
