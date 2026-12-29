@@ -33,6 +33,8 @@ Kaggle's free T4 x2 (about 30 h a week), the Colab units included in Google AI P
   four arms) cost about 48 units each, about 430 units in all (`agent-tasks/primevul-colab.md`). That plan puts them
   on the December balance and the January and February grants (`docs/decisions/2026-12-25-primevul-precision.md`:
   about 584 units over three grants), and part of March's if the current balance is already spent.
+  - **Update (2026-12-29):** the balance was 8.08 units and a run costs about 58 to 59 in practice, so the 9 runs
+    take about 530 units and end with the March grant (`agent-tasks/primevul-colab.md`).
 - **Kaggle's quota** (Claude's estimate from `agent-tasks/e2-finetune-path.md`, which gives no end date): the week of
   2027-01-02 is planned in full (about 9.7 h of pretraining and 15 h of M1 runs), and E2 fine-tuning needs about
   25 h after it, so E2 takes the quota to at least mid-January. Execution estimation for E3 follows, and its time per

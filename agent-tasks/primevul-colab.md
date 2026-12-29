@@ -107,10 +107,11 @@ sees its unit price before any real run.
     tests per-function correctness (accuracy), not F1, ignores the spread across seeds, and is not a decision test.
   - These results are exploratory, as `docs/decisions/2026-12-25-primevul-precision.md` (rule 7) requires (bf16), and
     with one seed the spread across seeds is unknown, so no comparison is drawn before seeds 42 and 43. `mlm`'s run, the seed's fourth, still waits for its rate and the 2027-01-04 grant.
-- 2026-12-29: **Colab balance 8.08 units** (the owner's Resources panel, no session running); Colab refuses a GPU
-  at this balance. On 2026-12-25 it was 189 before the second probe. The probe and seed 123456's three runs used
-  about 181 units, so a run costs about 58 to 59 units in practice, not the 48 priced. That assumes no other Colab use
-  and covers setup and the card each run got. Revised schedule, at about 59 units a run and three runs per grant:
+- 2026-12-29: **Colab balance 8.08 units** (the owner's Resources panel, no session running); Colab refused a GPU
+  that day ("usage limits"). On 2026-12-25 it was 189 before the second probe. The probe and seed 123456's three runs used
+  about 181 units. Taking about 5 for the probe ("about 184 left after the probe", `docs/decisions/2026-12-25-primevul-precision.md`),
+  a run costs about 58 to 59 units in practice, not the 48 priced. That is inferred from the balance, not measured per
+  run; it assumes no other Colab use and covers setup and the card each run got. Revised schedule, at about 59 units a run and three runs per grant:
   - 2027-01-04 grant (about 208 available): `mlm` at seed 123456, then two of seed 42's four runs.
   - 2027-02-04 grant: seed 42's other two runs and one of seed 43's.
   - 2027-03-04 grant: seed 43's other three runs.
