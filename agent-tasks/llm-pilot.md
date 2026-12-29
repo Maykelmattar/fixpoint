@@ -29,3 +29,8 @@ owner runs it on Colab, and the result is analysed as K4-llm registers.
     The learning rate stays constant, and the resolved settings carry fp32 master weights and gradient checkpointing.
   - The training sample (40 tasks, seed 42, sha256 `2317422c…`) is the private Kaggle dataset `fixpoint-llm-pilot-train`.
   - Not yet run on a GPU: vLLM, bf16 and the A100's memory are first exercised by the Colab run itself.
+- 2026-12-29: review round 1 fixes. The amendment now names the 500-line cutoff and the exact decontamination
+  coverage. Evaluation runs in fp32, because a bf16 one would round 10 updates at 1e-6 away, and each row records
+  its tokens, finish reason and answer tags. The job builds its environment with uv, uses one recorded model
+  snapshot, logs step times to `job.log` and peak memory to `memory.json`, and may lower the micro-batch after an
+  out-of-memory failure.

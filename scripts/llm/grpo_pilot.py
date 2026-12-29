@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from fixpoint.scoring import final_answer, score  # noqa: E402
+from fixpoint.scoring import final_answer, score, tagged_answer  # noqa: E402
 from fixpoint.tasks import shuffled_answers  # noqa: E402
 
 FIELDS = ("id", "family", "format", "answer", "prompt")
@@ -157,39 +157,53 @@ def train(args: argparse.Namespace) -> None:
     else:
         trainer.save_model(str(args.out / "final"))
     (args.out / "log_history.json").write_text(json.dumps(trainer.state.log_history, indent=2) + "\n")
+    import torch
+
+    if torch.cuda.is_available():  # the trainer's peak (vLLM's own allocations are outside PyTorch's counter)
+        peak = {"max_memory_allocated_gib": torch.cuda.max_memory_allocated() / 2**30,
+                "max_memory_reserved_gib": torch.cuda.max_memory_reserved() / 2**30}
+        (args.out / "memory.json").write_text(json.dumps(peak, indent=2) + "\n")
 
 
-def generate(model: str, prompts: list[str], max_tokens: int, thinking: bool, vllm: bool) -> list[str]:
+def generate(model: str, prompts: list[str], max_tokens: int, thinking: bool, vllm: bool,
+             dtype: str) -> list[tuple[str, int, str]]:
+    """Greedy replies, each with its token count and finish reason ("length" when cut at max_tokens)."""
     if vllm:
         from vllm import LLM, SamplingParams
 
-        llm = LLM(model=model, seed=0)
+        llm = LLM(model=model, seed=0, dtype=dtype)
         params = SamplingParams(temperature=0.0, top_p=1.0, max_tokens=max_tokens)
         outputs = llm.chat([messages(p) for p in prompts], params,
                            chat_template_kwargs={"enable_thinking": thinking})
-        return [o.outputs[0].text for o in outputs]
+        return [(o.outputs[0].text, len(o.outputs[0].token_ids), o.outputs[0].finish_reason) for o in outputs]
+    import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(model)
-    lm = AutoModelForCausalLM.from_pretrained(model)
+    lm = AutoModelForCausalLM.from_pretrained(model, dtype=getattr(torch, dtype))
     replies = []
     for prompt in prompts:
         ids = tokenizer.apply_chat_template(messages(prompt), add_generation_prompt=True, return_tensors="pt",
                                             enable_thinking=thinking, return_dict=True)
         out = lm.generate(**ids, max_new_tokens=max_tokens, do_sample=False)
-        replies.append(tokenizer.decode(out[0, ids["input_ids"].shape[1]:], skip_special_tokens=True))
+        new = out[0, ids["input_ids"].shape[1]:]
+        finish = "length" if len(new) >= max_tokens else "stop"
+        replies.append((tokenizer.decode(new, skip_special_tokens=True), len(new), finish))
     return replies
 
 
 def evaluate(args: argparse.Namespace) -> None:
     rows = read_rows(args.eval)
-    replies = generate(args.model, [r["prompt"] for r in rows], args.max_completion, args.thinking, args.vllm)
+    replies = generate(args.model, [r["prompt"] for r in rows], args.max_completion, args.thinking, args.vllm,
+                       args.dtype)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as stream:
-        for row, reply in zip(rows, replies, strict=True):
+        for row, (reply, tokens, finish) in zip(rows, replies, strict=True):
             task = {"format": row["format"], "answer": row["answer"]}
             stream.write(json.dumps({"id": row["id"], "family": row["family"], "score": score(task, reply),
-                                     "answered": final_answer(reply) is not None, "reply": reply}) + "\n")
+                                     "tagged": tagged_answer(reply) is not None,
+                                     "answered": final_answer(reply) is not None, "tokens": tokens,
+                                     "finish": finish, "reply": reply}) + "\n")
     scores = [json.loads(line)["score"] for line in args.out.read_text().splitlines()]
     print(json.dumps({"model": args.model, "n": len(scores), "mean": sum(scores) / len(scores)}))
 
@@ -223,7 +237,11 @@ def main() -> None:
     t.add_argument("--lora", type=int, default=0, help="LoRA rank (0: full fine-tuning)")
     t.add_argument("--unsloth", action="store_true", help="load and train through Unsloth (needs --lora and a GPU)")
     t.add_argument("--max-seq", type=int, default=8192, help="Unsloth's maximum sequence length")
-    sub.choices["eval"].add_argument("--eval", type=Path, required=True)
+    e = sub.choices["eval"]
+    e.add_argument("--eval", type=Path, required=True)
+    # fp32 by default: 10 updates at 1e-6 move a weight by at most about 1e-5, below bf16's resolution for most
+    # weights, so a bf16 evaluation would round most of the training away.
+    e.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32")
     args = parser.parse_args()
     if args.command == "sample":
         rows = sample(task_files(args.tasks), args.n, args.seed)
